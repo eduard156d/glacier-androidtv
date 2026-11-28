@@ -102,14 +102,14 @@ object CardSize {
  */
 @Composable
 fun Artwork(
-    url: String?,
+    model: Any?,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
 ) {
     Box(if (fill) modifier.artworkFill() else modifier) {
-        if (url != null) {
-            var attempt by remember(url) { mutableIntStateOf(0) }
-            var failed by remember(url) { mutableStateOf(false) }
+        if (model != null) {
+            var attempt by remember(model) { mutableIntStateOf(0) }
+            var failed by remember(model) { mutableStateOf(false) }
             LaunchedEffect(failed) {
                 if (failed && attempt < ARTWORK_RETRIES) {
                     delay(ARTWORK_RETRY_DELAY_MS)
@@ -119,7 +119,7 @@ fun Artwork(
             }
             key(attempt) {
                 AsyncImage(
-                    model = url,
+                    model = model,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onError = { failed = true },
@@ -170,7 +170,7 @@ fun VideoBadge(modifier: Modifier = Modifier, text: String? = null) {
 fun ContinueCard(
     title: String,
     subtitle: String,
-    imageUrl: String?,
+    imageModel: Any?,
     progress: Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -193,7 +193,7 @@ fun ContinueCard(
                 .focusFrame(focused, shape)
                 .clip(shape),
         ) {
-            Artwork(imageUrl, Modifier.fillMaxSize())
+            Artwork(imageModel, Modifier.fillMaxSize())
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)

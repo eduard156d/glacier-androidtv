@@ -376,7 +376,7 @@ fun HomeScreen(
                                                         },
                                                         subtitle = continueSubtitle(item),
                                                         // The show's art, not the episode still (user decision).
-                                                        imageUrl = item.showThumbUrl ?: item.posterUrl,
+                                                        imageModel = item.showThumbUrl ?: item.posterUrl,
                                                         progress = item.progress,
                                                         onClick = { viewModel.openContinueWatching(item) },
                                                         modifier = Modifier.remembered("continue-${item.id}"),

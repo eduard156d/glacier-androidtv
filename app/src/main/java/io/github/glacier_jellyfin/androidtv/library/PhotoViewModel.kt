@@ -1,6 +1,7 @@
 package io.github.glacier_jellyfin.androidtv.library
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -49,11 +50,13 @@ data class PhotoState(
     /** The folder's videos and photos in the folder page's order. */
     val media: List<FolderMedia> = emptyList(),
     val index: Int = 0,
-    val slideshow: Boolean = false,
+    val slideshow: PhotoSlideshow = PhotoSlideshow.Off,
     /** The last move went to the next one, not back; the picture slides in from that side. */
     val forward: Boolean = true,
     /** How long the slideshow shows each photo (Settings). */
     val slideMs: Long = 5_000,
+    /** Remaining timer duration at the last start or pause. */
+    val slideRemainingMs: Long? = null,
     /** The options or the delete confirmation over the viewer, null while neither is open. */
     val menu: PhotoMenu? = null,
     /** The last photo or video was deleted: the screen goes back. */
@@ -61,8 +64,11 @@ data class PhotoState(
     val resolvedPhoto: Pair<UUID, PhotoPlace>? = null,
 ) {
     val current: FolderMedia? get() = media.getOrNull(index)
+    val slideshowRunning: Boolean get() = slideshow == PhotoSlideshow.Running
     val photoPlace: PhotoPlace? get() = resolvedPhoto?.takeIf { it.first == current?.id }?.second
 }
+
+enum class PhotoSlideshow { Off, Running, Paused }
 
 /** What is open over the viewer: the options of the current item, or the question before deleting it. */
 enum class PhotoMenu { Options, ConfirmDelete }
@@ -72,6 +78,7 @@ data class PhotoInfoState(
     val item: FolderMedia,
     val details: PhotoDetails? = null,
     val failed: Boolean = false,
+    val place: PhotoPlace? = null,
 ) {
     val loading: Boolean get() = details == null && !failed
 }
@@ -102,7 +109,7 @@ class PhotoViewModel @Inject constructor(
     )
     val video: StateFlow<InlineVideoState> = inline.state
 
-    /** Whether photos and portrait videos get a blurred backdrop (Settings). */
+    /** Whether photos and videos fill their margins with a blurred background. */
     val blurredBackground: StateFlow<Boolean> = settings.settings
         .map { it.folders.blurredBackground }
         .stateIn(viewModelScope, SharingStarted.Eagerly, settings.settings.value.folders.blurredBackground)
@@ -116,16 +123,20 @@ class PhotoViewModel @Inject constructor(
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    private var slideshow: Job? = null
+    private var photoTimer: Job? = null
+    private var photoDeadlineMs: Long? = null
     private var active = true
     private var triedSmallerStream = false
 
-    /** OK on a video handed it to the full player at this position; back here it goes on from there. */
+    /** Position sent to the full player; restored to the preview when coming back. */
     private var handedOver: Pair<UUID, Long>? = null
 
     init {
         load()
-        val photos = state.map { (it.current as? FolderMedia.Photo)?.photo to it.slideshow }.distinctUntilChanged()
+        val photos = state.map {
+            val photo = (it.current as? FolderMedia.Photo)?.photo
+            photo to it.slideshowRunning
+        }.distinctUntilChanged()
         val locations = combine(photos, detailedLocation) { (photo, slideshow), detail ->
             photo?.let {
                 val listed = it.location
@@ -160,8 +171,9 @@ class PhotoViewModel @Inject constructor(
                     val folders = settings.settings.value.folders
                     val media = mediaSections(FolderContent(null, emptyList(), all), folders).flatMap { it.media }
                     val start = media.indexOfFirst { it.id.toString() == route.photoId }.coerceAtLeast(0)
+                    val slideshow = if (route.slideshow) PhotoSlideshow.Running else PhotoSlideshow.Off
                     _state.update {
-                        it.copy(loading = false, media = media, index = start, slideshow = route.slideshow)
+                        it.copy(loading = false, media = media, index = start, slideshow = slideshow)
                     }
                     showCurrent(route.startMs ?: 0L)
                 }
@@ -181,47 +193,44 @@ class PhotoViewModel @Inject constructor(
         if (step(-1)) showCurrent()
     }
 
-    /**
-     * OK: during a slideshow it stops it and stays here (a video pauses); otherwise on a video the full player takes
-     * over where it is, and on a photo the slideshow starts.
-     */
-    fun select() {
-        val current = _state.value.current ?: return
-        if (_state.value.slideshow) {
-            stopSlideshow()
-            if (current is FolderMedia.Video) inline.pause()
-        } else if (current is FolderMedia.Video) {
-            val position = inline.positionMs
-            handedOver = current.id to position
-            inline.release()
-            viewModelScope.launch {
-                _events.send(
-                    UiEvent.Navigate(PlayerRoute(current.id.toString(), queueOf = route.folderId, startMs = position)),
-                )
-            }
-        } else {
-            _state.update { it.copy(slideshow = true) }
-            showCurrent()
+    /** Hand the current video to the full player at the preview's position. */
+    fun openInPlayer() {
+        val current = _state.value.current as? FolderMedia.Video ?: return
+        val position = inline.positionMs
+        val playerRoute = PlayerRoute(current.id.toString(), queueOf = route.folderId, startMs = position)
+        handedOver = current.id to position
+        inline.release()
+        viewModelScope.launch {
+            _events.send(UiEvent.Navigate(playerRoute))
+        }
+    }
+
+    /** Start or resume the slideshow at the currently displayed item. */
+    fun startSlideshow() {
+        val state = _state.value
+        val current = state.current ?: return
+        if (state.slideshowRunning) return
+        _state.update { it.copy(slideshow = PhotoSlideshow.Running) }
+        when (current) {
+            is FolderMedia.Video -> resumeVideo(current)
+            is FolderMedia.Photo -> startPhotoTimer(state.slideRemainingMs)
         }
     }
 
     /**
-     * Opens or closes ([menu] null) what is over the viewer. The options end a slideshow, and a video pauses
-     * behind them or behind the delete question; closing without action leaves it paused (OK or play/pause
-     * resumes). Deleting is only asked for what the server lets this user delete.
+     * Options and the delete question pause playback until the user resumes it. Deleting requires server permission.
      */
     fun showMenu(menu: PhotoMenu?) {
         val current = _state.value.current
         when (menu) {
             PhotoMenu.Options -> {
                 if (current == null) return
-                stopSlideshow()
-                if (current is FolderMedia.Video) inline.pause()
+                pausePlayback()
             }
 
             PhotoMenu.ConfirmDelete -> {
                 if (current?.canDelete != true) return
-                if (current is FolderMedia.Video) inline.pause()
+                pausePlayback()
             }
 
             null -> Unit
@@ -260,7 +269,7 @@ class PhotoViewModel @Inject constructor(
     /** Opens the details of the current item and ends a slideshow; the server is asked only now. */
     fun openDetails() {
         val item = _state.value.current ?: return
-        stopSlideshow()
+        if (_state.value.slideshowRunning) stopSlideshow()
         _info.value = PhotoInfoState(item)
         infoJob?.cancel()
         infoJob = viewModelScope.launch {
@@ -284,38 +293,49 @@ class PhotoViewModel @Inject constructor(
         _info.value = null
     }
 
-    /** Play and pause: the video here, or the slideshow on a photo. */
+    /** OK and Play/Pause share playback control, including when a video belongs to a slideshow. */
     fun playPause() {
-        val current = _state.value.current
-        if (current !is FolderMedia.Video) {
-            select()
-            return
+        val state = _state.value
+        val current = state.current ?: return
+        when (state.slideshow) {
+            PhotoSlideshow.Running -> pausePlayback()
+
+            PhotoSlideshow.Paused -> startSlideshow()
+
+            PhotoSlideshow.Off -> when (current) {
+                is FolderMedia.Photo -> startSlideshow()
+                is FolderMedia.Video -> if (video.value.playing) inline.pause() else resumeVideo(current)
+            }
         }
-        if (video.value.failed) {
-            triedSmallerStream = false
-            inline.open(current.id, startMs = inline.positionMs)
-            return
-        }
-        inline.togglePlay()
     }
 
-    /** Back on screen from the full player: the slideshow goes on with the next one, or the video plays on here. */
+    private fun resumeVideo(item: FolderMedia.Video) {
+        val current = video.value
+        if (current.id == item.id && !current.failed) {
+            inline.play()
+        } else {
+            triedSmallerStream = false
+            val position = if (current.id == item.id) inline.positionMs else 0L
+            inline.open(item.id, startMs = position)
+        }
+    }
+
+    /** Restore the preview after returning from the full player. A paused slideshow stays paused. */
     fun onResume() {
         active = true
         val (id, position) = handedOver ?: return
         handedOver = null
         triedSmallerStream = false
         val current = _state.value.current
-        when {
-            _state.value.slideshow -> advance()
-            current is FolderMedia.Video && current.id == id -> inline.open(current.id, startMs = position)
+        if (current is FolderMedia.Video && current.id == id) {
+            inline.open(id, startMs = position, autoPlay = _state.value.slideshow != PhotoSlideshow.Paused)
         }
     }
 
     /** Leaving the screen, not for the full player: nothing plays on behind it. */
     fun onStop() {
         active = false
-        if (handedOver == null) inline.pause()
+        if (handedOver == null) pausePlayback()
     }
 
     /** Moves by [by]; false at either end, where it stays. */
@@ -329,27 +349,38 @@ class PhotoViewModel @Inject constructor(
 
     /** A photo stays for the slideshow's time; a video plays here to its end. */
     private fun showCurrent(startMs: Long = 0L) {
-        slideshow?.cancel()
+        cancelPhotoTimer()
+        _state.update { it.copy(slideRemainingMs = null) }
         triedSmallerStream = false
         // The folder's grid focuses this item's card when it is shown again.
         _state.value.current?.let { memory.photoViewed(UUID.fromString(route.folderId), it.id) }
         when (val current = _state.value.current) {
-            is FolderMedia.Video -> inline.open(current.id, startMs = startMs)
+            is FolderMedia.Video -> inline.open(
+                current.id,
+                startMs = startMs,
+                autoPlay = _state.value.slideshow != PhotoSlideshow.Paused,
+            )
 
             is FolderMedia.Photo -> {
                 inline.release()
-                if (_state.value.slideshow) startPhotoTimer()
+                if (_state.value.slideshowRunning) startPhotoTimer()
             }
 
             null -> inline.release()
         }
     }
 
-    private fun startPhotoTimer() {
-        val slideMs = settings.settings.value.folders.slideSeconds * 1000L
-        _state.update { it.copy(slideMs = slideMs) }
-        slideshow = viewModelScope.launch {
-            delay(slideMs)
+    private fun startPhotoTimer(remainingMs: Long? = null) {
+        val slideMs = if (remainingMs != null) {
+            _state.value.slideMs
+        } else {
+            settings.settings.value.folders.slideSeconds * 1000L
+        }
+        val duration = (remainingMs ?: slideMs).coerceAtLeast(1L)
+        _state.update { it.copy(slideMs = slideMs, slideRemainingMs = duration) }
+        photoDeadlineMs = SystemClock.elapsedRealtime() + duration
+        photoTimer = viewModelScope.launch {
+            delay(duration)
             advance()
         }
     }
@@ -360,7 +391,7 @@ class PhotoViewModel @Inject constructor(
     }
 
     private fun onVideoEnded() {
-        if (_state.value.slideshow) advance()
+        if (_state.value.slideshowRunning) advance()
     }
 
     private fun onVideoFailed(
@@ -370,11 +401,11 @@ class PhotoViewModel @Inject constructor(
     ) {
         val state = _state.value
         if (!active || state.current?.id != id) return
-        if (state.slideshow) {
+        if (state.slideshowRunning) {
             advance()
             return
         }
-        if (state.menu != null || _info.value != null) return
+        if (state.slideshow == PhotoSlideshow.Paused || state.menu != null || _info.value != null) return
         val automaticQuality = settings.settings.value.playback.maxBitrate == MaxBitrate.Auto
         val bitrate = stalled?.takeIf { it.ladder == null }?.streamBitrate?.takeIf { it > StreamBudget.FLOOR }
         if (!triedSmallerStream && automaticQuality && bitrate != null) {
@@ -386,10 +417,24 @@ class PhotoViewModel @Inject constructor(
         _events.trySend(UiEvent.Toast(R.string.player_error))
     }
 
+    private fun pausePlayback() {
+        if (_state.value.slideshowRunning) {
+            val remaining = photoDeadlineMs?.let { (it - SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
+            cancelPhotoTimer()
+            _state.update { it.copy(slideshow = PhotoSlideshow.Paused, slideRemainingMs = remaining) }
+        }
+        inline.pause()
+    }
+
     private fun stopSlideshow() {
-        slideshow?.cancel()
-        slideshow = null
-        _state.update { it.copy(slideshow = false) }
+        cancelPhotoTimer()
+        _state.update { it.copy(slideshow = PhotoSlideshow.Off, slideRemainingMs = null) }
+    }
+
+    private fun cancelPhotoTimer() {
+        photoTimer?.cancel()
+        photoTimer = null
+        photoDeadlineMs = null
     }
 
     override fun onCleared() {

@@ -20,61 +20,48 @@ import coil3.request.transformations
 import coil3.size.Size
 import coil3.transform.Transformation
 import io.github.glacier_jellyfin.androidtv.core.data.playback.SourceVideo
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropStyle
 
 /**
- * Whether a picture of [width] by [height] pixels, turned by [rotationDegrees] (0, 90, 180 or 270; other values count as
- * upright) and with pixels of the shape [pixelWidthHeightRatio], is taller than wide when it is shown. Only such a
- * picture, a phone video held upright, gets the blurred backdrop; a landscape one never does, not even in 4:3.
+ * The preview and playback fill margins for SDR videos. HDR videos keep their original colours through the plain path.
  */
-internal fun isPortrait(
-    width: Int,
-    height: Int,
-    rotationDegrees: Int = 0,
-    pixelWidthHeightRatio: Float = 1f,
+internal fun wantsBlurredBackdrop(
+    video: SourceVideo?,
+    enabled: Boolean,
+    frameAspect: Float = BackdropGeometry.FRAME_ASPECT,
 ): Boolean {
-    if (width <= 0 || height <= 0) return false
-    val ratio = if (pixelWidthHeightRatio > 0f) pixelWidthHeightRatio else 1f
-    val shownWidth = width * ratio
-    val quarterTurn = ((rotationDegrees % HALF_TURN) + HALF_TURN) % HALF_TURN == QUARTER_TURN
-    return if (quarterTurn) shownWidth > height else height > shownWidth
-}
-
-/**
- * Whether the video [video] gets a blurred background made by the player: the setting is [enabled], the picture is
- * portrait as it is shown, and it is not HDR (the effects pipeline would flatten HDR to a dull picture, so those keep
- * the plain path with black bars).
- */
-internal fun wantsBlurredBackdrop(video: SourceVideo?, enabled: Boolean): Boolean {
     if (!enabled || video == null) return false
     val hdr = video.rangeType?.let { !it.equals("SDR", ignoreCase = true) && !it.equals("Unknown", ignoreCase = true) }
     if (hdr == true) return false
-    return isPortrait(video.width ?: 0, video.height ?: 0, video.rotation ?: 0)
+    return BackdropGeometry.hasBars(video.width, video.height, video.rotation, frameAspect)
 }
 
 /**
- * A blurred, dimmed copy of the photo at [url], filling the whole screen, for behind a photo that leaves black bars. It
- * is the same request the viewer shows, so it comes from Coil's memory cache and costs no download. From Android 12 the
- * GPU blurs it ([Modifier.blur]); before that, where there is no such effect, a small decode of it is blurred once on the
- * CPU ([BoxBlur]) and kept in the memory cache, so browsing back is free. Until the photo is loaded nothing shows.
+ * A blurred copy of the photo or still at [model]. From Android 12 the GPU blurs the sharp request. On older devices
+ * we blur a small decode once on the CPU and cache it. Any rotation in the sharp request also applies to the copy.
  */
 @Composable
-internal fun BlurredPhotoBackdrop(url: String, modifier: Modifier = Modifier) {
+internal fun BlurredImageBackdrop(model: Any) {
     val context = LocalContext.current
-    Box(modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val radius = BackdropStyle.RENDER_RADIUS_DP.dp
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(BLUR_RADIUS_DP.dp, BlurredEdgeTreatment.Rectangle),
+                modifier = Modifier.fillMaxSize().blur(radius, BlurredEdgeTreatment.Rectangle),
             )
         } else {
-            val request = remember(url) {
-                ImageRequest.Builder(context)
-                    .data(url)
-                    .size(SOFT_PX, SOFT_PX)
-                    .transformations(BoxBlur(SOFT_RADIUS))
-                    .memoryCacheKey(softCacheKey(url))
+            val request = remember(context, model) {
+                val original = model as? ImageRequest
+                val builder = original?.newBuilder(context) ?: ImageRequest.Builder(context)
+                    .data(model)
+                    .memoryCacheKey(softCacheKey(model.toString()))
+                builder
+                    .size(BackdropStyle.SOFT_DECODE_SIZE, BackdropStyle.SOFT_DECODE_SIZE)
+                    .transformations(original?.transformations.orEmpty() + BoxBlur(BackdropStyle.BOX_RADIUS))
                     .build()
             }
             AsyncImage(
@@ -84,7 +71,7 @@ internal fun BlurredPhotoBackdrop(url: String, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = SCRIM_ALPHA)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 1f - BackdropStyle.DIM)))
     }
 }
 
@@ -100,17 +87,13 @@ internal class BoxBlur(private val radius: Int) : Transformation() {
         val height = input.height
         var pixels = IntArray(width * height).also { input.getPixels(it, 0, width, 0, 0, width, height) }
         var spare = IntArray(pixels.size)
-        repeat(PASSES) {
+        repeat(BackdropStyle.BOX_PASSES) {
             boxPass(pixels, spare, Axis(lines = height, length = width, step = 1, lineStep = width), radius)
             pixels = spare.also { spare = pixels }
             boxPass(pixels, spare, Axis(lines = width, length = height, step = width, lineStep = 1), radius)
             pixels = spare.also { spare = pixels }
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    }
-
-    private companion object {
-        const val PASSES = 3
     }
 }
 
@@ -157,18 +140,6 @@ internal fun boxPass(
     }
 }
 
-/** The radius of the GPU blur from Android 12, in dp of the 1920 design grid. */
-private const val BLUR_RADIUS_DP = 50
-
-/** Before Android 12: the photo is decoded to this many pixels on its long side and blurred by [SOFT_RADIUS] there. */
-private const val SOFT_PX = 240
-private const val SOFT_RADIUS = 14
-
-/** How dark the layer over the blurred picture is. */
-private const val SCRIM_ALPHA = 0.45f
-
-private const val QUARTER_TURN = 90
-private const val HALF_TURN = 180
 private const val ALPHA_SHIFT = 24
 private const val RED_SHIFT = 16
 private const val GREEN_SHIFT = 8

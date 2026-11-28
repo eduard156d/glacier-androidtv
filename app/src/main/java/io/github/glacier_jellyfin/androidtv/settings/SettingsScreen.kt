@@ -884,6 +884,12 @@ private fun photoRows(
                     state.profile.folders.blurredBackground,
                     onToggle = { viewModel.updateFolders { it.copy(blurredBackground = !it.blurredBackground) } },
                 ),
+                SettingRow.Toggle(
+                    stringResource(R.string.settings_live_photo_clips),
+                    stringResource(R.string.settings_live_photo_clips_sub),
+                    state.profile.folders.showLivePhotoClips,
+                    onToggle = { viewModel.updateFolders { it.copy(showLivePhotoClips = !it.showLivePhotoClips) } },
+                ),
             ),
         ).takeIf { LibraryKind.HomeVideos in LocalLibraryKinds.current },
         SettingGroup(

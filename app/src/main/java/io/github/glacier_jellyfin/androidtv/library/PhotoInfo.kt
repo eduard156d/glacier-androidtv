@@ -74,15 +74,15 @@ private typealias Facts = List<Pair<String, String>>
 @Composable
 internal fun PhotoInfoPanel(
     info: PhotoInfoState,
-    playing: InlineVideoState,
-    transcodeStatus: suspend () -> TranscodeStatus?,
-    place: PhotoPlace?,
+    playing: InlineVideoState? = null,
+    transcodeStatus: suspend () -> TranscodeStatus? = { null },
+    place: PhotoPlace? = info.place,
     onDismiss: () -> Unit,
 ) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val video = info.item is FolderMedia.Video
-    val live = playing.takeIf { video && it.id == info.item.id }
+    val live = playing?.takeIf { video && it.id == info.item.id }
     Box(
         Modifier.onKeyEvent { event ->
             val step = when (event.key) {
@@ -140,7 +140,7 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
         Artwork(
             when (item) {
                 is FolderMedia.Photo -> item.photo.thumbUrl
-                is FolderMedia.Video -> item.item.thumbUrl ?: item.item.posterUrl
+                is FolderMedia.Video -> rememberVideoThumbnailModel(item, item.item.thumbUrl ?: item.item.posterUrl)
             },
             Modifier
                 .width(320.dp)

@@ -408,7 +408,7 @@ fun MusicDetail(
                                         video.runtimeMinutes?.takeIf { it > 0 }?.let { runtimeText(it) },
                                     )
                                         .joinToString(" · "),
-                                    imageUrl = video.thumbUrl ?: video.posterUrl,
+                                    imageModel = video.thumbUrl ?: video.posterUrl,
                                     progress = video.progress,
                                     onClick = { viewModel.playVideo(video) },
                                     onLongClick = { viewModel.videoOptions(video) },

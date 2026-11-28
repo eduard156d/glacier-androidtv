@@ -23,19 +23,23 @@ import io.github.glacier_jellyfin.androidtv.core.data.settings.FolderView
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SettingsRepository
 import io.github.glacier_jellyfin.androidtv.core.jellyfin.runSuspendCatching
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropFrame
 import io.github.glacier_jellyfin.androidtv.navigation.FolderRoute
 import io.github.glacier_jellyfin.androidtv.navigation.NavTarget
 import io.github.glacier_jellyfin.androidtv.navigation.PhotoRoute
 import io.github.glacier_jellyfin.androidtv.navigation.PlayerRoute
 import io.github.glacier_jellyfin.androidtv.navigation.navEvent
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -53,20 +57,8 @@ data class FolderState(
     val refocus: String? = null,
     /** The options (or the delete question) open over a card, if any. */
     val options: MediaOptions? = null,
+    val info: PhotoInfoState? = null,
 )
-
-/** The options of [item]'s card; [confirmDelete] is the question before deleting it. */
-data class MediaOptions(val item: FolderMedia, val confirmDelete: Boolean = false)
-
-/** What the options of a card offer: Open is a photo's viewer or a video's player, Slideshow only for photos. */
-enum class MediaAction { Open, Slideshow, Delete }
-
-/** The actions of [item]'s options in their order; Delete only when the server lets this user delete it. */
-fun mediaActions(item: FolderMedia): List<MediaAction> = buildList {
-    add(MediaAction.Open)
-    if (item is FolderMedia.Photo) add(MediaAction.Slideshow)
-    if (item.canDelete) add(MediaAction.Delete)
-}
 
 /** The content without the photo or video [id]. */
 fun FolderContent.withoutMedia(id: UUID): FolderContent = copy(media = media.filterNot { it.id == id })
@@ -122,6 +114,7 @@ class FolderViewModel @Inject constructor(
     private val repository: FolderRepository,
     private val sessions: SessionManager,
     private val settings: SettingsRepository,
+    private val geocoder: PhotoGeocoder,
     playback: PlaybackRepository,
     private val memory: BrowseMemory,
 ) : ViewModel() {
@@ -160,6 +153,7 @@ class FolderViewModel @Inject constructor(
         blurredBackground = { settings.settings.value.folders.blurredBackground },
     )
     val previewVideo: StateFlow<InlineVideoState> = preview.state
+    private var infoJob: Job? = null
 
     init {
         load()
@@ -206,10 +200,40 @@ class FolderViewModel @Inject constructor(
         mediaSections(content, folderSettings.value).flatMap { it.media }.map { it.id.toString() }
 
     /** Holding OK or the Menu key on [item]'s card: opens its options. */
-    fun showOptions(item: FolderMedia) = _state.update { it.copy(options = MediaOptions(item), refocus = null) }
+    fun showOptions(item: FolderMedia) {
+        val position = previewPosition(item)
+        _state.update { it.copy(options = MediaOptions(item, previewPositionMs = position), refocus = null) }
+    }
 
     /** Closes the options or the delete question without an action. */
     fun closeOptions() = _state.update { it.copy(options = null) }
+
+    fun openDetails(item: FolderMedia) {
+        infoJob?.cancel()
+        _state.update { it.copy(options = null, info = PhotoInfoState(item)) }
+        infoJob = viewModelScope.launch {
+            val details = runSuspendCatching { repository.photoDetails(item.id) }
+                .onFailure { Log.w(TAG, "Loading the card's details failed", it) }
+                .getOrNull()
+            updateInfo(item.id) { it.copy(details = details, failed = details == null) }
+            val photo = (item as? FolderMedia.Photo)?.photo ?: return@launch
+            val location = details?.location?.takeIf { it.name != null || it.coordinates != null } ?: photo.location
+            val place = runSuspendCatching {
+                geocoder.resolve(location, settings.photoGeocoding.first(), Locale.getDefault(), interactive = true)
+            }.getOrNull() ?: return@launch
+            updateInfo(item.id) { it.copy(place = place) }
+        }
+    }
+
+    fun closeDetails() {
+        infoJob?.cancel()
+        _state.update { it.copy(info = null) }
+    }
+
+    private fun updateInfo(id: UUID, change: (PhotoInfoState) -> PhotoInfoState) = _state.update { state ->
+        val info = state.info?.takeIf { it.item.id == id } ?: return@update state
+        state.copy(info = change(info))
+    }
 
     /** Delete in the options: asks first, and only for what the server lets this user delete. */
     fun askDelete() = _state.update { state ->
@@ -297,7 +321,7 @@ class FolderViewModel @Inject constructor(
     fun open(media: FolderMedia, inPlayer: Boolean = false) {
         val folder = _state.value.content?.id?.toString() ?: return
         val video = media as? FolderMedia.Video
-        val previewMs = preview.positionMs.takeIf { previewVideo.value.id == media.id && it > 0 }
+        val previewMs = previewPosition(media)
         _state.update { it.copy(options = null) }
         preview.release()
         if (inPlayer && video != null) {
@@ -307,17 +331,30 @@ class FolderViewModel @Inject constructor(
         }
     }
 
-    /** A photo opens full screen with the slideshow running. */
-    fun startSlideshow(photo: FolderMedia.Photo) {
+    /** Open the selected photo or video in the viewer with the slideshow running. */
+    fun startSlideshow(item: FolderMedia) {
         val folder = _state.value.content?.id?.toString() ?: return
+        val position = previewPosition(item)
         _state.update { it.copy(options = null) }
         preview.release()
-        navigate(PhotoRoute(folder, photo.id.toString(), slideshow = true))
+        navigate(PhotoRoute(folder, item.id.toString(), slideshow = true, startMs = position))
+    }
+
+    /** Keep the position while the gallery preview loses focus to the options panel. */
+    private fun previewPosition(item: FolderMedia): Long? {
+        val current = previewVideo.value
+        return preview.positionMs.takeIf { current.id == item.id && current.playing && it > 0 }
+            ?: _state.value.options?.takeIf { it.item.id == item.id }?.previewPositionMs
     }
 
     /** The gallery's preview shows [media]: a video starts after a moment on it, anything else stops it. */
-    fun showPreview(media: FolderMedia?) {
-        if (media is FolderMedia.Video) preview.open(media.id, delayMs = PREVIEW_DELAY_MS) else preview.release()
+    fun showPreview(media: FolderMedia?, backdropFrame: BackdropFrame? = null) {
+        if (media is FolderMedia.Video) {
+            val position = preview.positionMs.takeIf { previewVideo.value.id == media.id } ?: 0L
+            preview.open(media.id, startMs = position, delayMs = PREVIEW_DELAY_MS, backdropFrame = backdropFrame)
+        } else {
+            preview.release()
+        }
     }
 
     /** Leaving the screen: the preview does not play on behind it. */

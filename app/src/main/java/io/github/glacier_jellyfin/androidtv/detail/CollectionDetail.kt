@@ -415,7 +415,7 @@ private fun CollectionCard(item: MediaItem, viewModel: DetailViewModel) {
                 } else {
                     listOfNotNull(item.parentTitle, item.year?.toString()).joinToString(" · ")
                 },
-                imageUrl = item.thumbUrl ?: item.posterUrl,
+                imageModel = item.thumbUrl ?: item.posterUrl,
                 progress = item.progress,
                 onClick = { viewModel.openItem(item) },
                 locked = locked,

@@ -2,7 +2,6 @@ package io.github.glacier_jellyfin.androidtv.library
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -78,9 +77,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.compose.ContentFrame
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
@@ -90,7 +86,6 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
-import io.github.glacier_jellyfin.androidtv.core.data.media.MediaItem
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaPhoto
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierColors
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierIcons
@@ -100,7 +95,6 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.KeyHint
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LeftToRight
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalAccent
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalReduceMotion
-import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionRow
 import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionsPanel
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillShape
@@ -109,6 +103,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
 import io.github.glacier_jellyfin.androidtv.core.designsystem.endKey
 import io.github.glacier_jellyfin.androidtv.core.designsystem.startKey
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.player.ControlButton
 import io.github.glacier_jellyfin.androidtv.ui.BlurHashCache
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
@@ -127,9 +122,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * A folder's photos and videos full screen, in the folder page's order. A video plays right here.
- * Left and right browse; OK on a photo starts a slideshow, which plays the videos it comes to, and OK
- * during a slideshow stops it (a video then pauses here); OK on a video outside a slideshow opens the full
- * player where it is, and Back from there comes back here. Down opens the controls for either type of media.
+ * Left and right browse. OK starts a slideshow on a photo and toggles playback for a video or slideshow.
+ * The options open the full player at the video's current position. Down opens the controls for either type of media.
  * The Info and Menu buttons also work as remote keys. Back closes a panel first, then the controls.
  * Holding OK opens the existing options, including deletion with confirmation when the server allows it.
  * A deleted item leaves at once and the viewer stays at the same place, and the screen goes back when none is left.
@@ -141,7 +135,6 @@ import kotlinx.coroutines.withContext
  * background" on (Settings) a photo has a blurred, dimmed copy of itself behind it instead of black bars; a portrait
  * video gets that from the player, which blurs the same decode into the frame.
  */
-@OptIn(UnstableApi::class) // ContentFrame
 @Composable
 fun PhotoScreen(
     onNavigate: (UiEvent.Navigate) -> Unit,
@@ -155,7 +148,7 @@ fun PhotoScreen(
     CollectEvents(viewModel.events, onNavigate)
     // The last photo or video was deleted: nothing is left to show.
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
-    // Back from the full player the slideshow goes on; leaving, nothing plays on behind.
+    // Restore playback on return from the full player and pause when the viewer leaves the foreground.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
     val reduceMotion = LocalReduceMotion.current
@@ -167,6 +160,7 @@ fun PhotoScreen(
     var controlsOpen by remember { mutableStateOf(false) }
     val modalOpen = info != null || state.menu != null
     val item = state.current
+    val playing = if (item is FolderMedia.Video) video.playing else state.slideshowRunning
     val controlsVisible = controlsOpen && item != null && !modalOpen
     val listedLocation = (item as? FolderMedia.Photo)?.photo?.location
     val location = listedLocation?.name ?: state.photoPlace?.name
@@ -183,7 +177,7 @@ fun PhotoScreen(
     }
     // A slideshow or a video runs on its own: the TV must not dim or start its screensaver meanwhile.
     val view = LocalView.current
-    val running = state.slideshow || video.player != null
+    val running = state.slideshowRunning || video.player != null
     DisposableEffect(running) {
         view.keepScreenOn = running
         onDispose { view.keepScreenOn = false }
@@ -201,7 +195,7 @@ fun PhotoScreen(
     var overlay by remember { mutableStateOf(true) }
     LaunchedEffect(overlayKey, item?.id, state.slideshow) {
         overlay = true
-        delay(if (state.slideshow) SLIDESHOW_OVERLAY_MS else OVERLAY_MS)
+        delay(if (state.slideshowRunning) SLIDESHOW_OVERLAY_MS else OVERLAY_MS)
         overlay = false
     }
     // The key caps show when the viewer opens and again on Up.
@@ -209,7 +203,7 @@ fun PhotoScreen(
     var hints by remember { mutableStateOf(true) }
     // The time counts from the first photo or video on screen, not from the loader before it.
     val hasItem = item != null
-    LaunchedEffect(hintKey, hasItem) {
+    LaunchedEffect(hintKey, hasItem, state.slideshow) {
         if (!hasItem) return@LaunchedEffect
         hints = true
         delay(HINTS_MS)
@@ -275,7 +269,7 @@ fun PhotoScreen(
                 val isOk = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
                 if (isOk) {
                     // Holding OK repeats the key: the first repeat opens the options, the release does nothing.
-                    // OK acts on the release, so a held key never starts the slideshow or the player.
+                    // OK acts on release so holding the key opens options without toggling playback.
                     val native = event.nativeKeyEvent
                     when (event.type) {
                         KeyEventType.KeyDown -> {
@@ -293,7 +287,7 @@ fun PhotoScreen(
                                     failedId = null
                                     retry++
                                 } else {
-                                    viewModel.select()
+                                    viewModel.playPause()
                                 }
                             }
                             heldOk = false
@@ -308,7 +302,9 @@ fun PhotoScreen(
 
                     direction.endKey -> viewModel.next()
 
-                    Key.MediaPlayPause -> viewModel.playPause()
+                    Key.MediaPlayPause -> {
+                        if (event.nativeKeyEvent.repeatCount == 0) viewModel.playPause()
+                    }
 
                     Key.DirectionDown -> {
                         restoreFocus = playFocus
@@ -326,13 +322,13 @@ fun PhotoScreen(
             .focusable(),
     ) {
         val current = state.current
-        // Behind a photo: a blurred copy of it in place of the black bars. A portrait video brings its own with its frame.
+        // Photos keep a backdrop behind their transitions. Videos draw theirs with the still and then with each frame.
         if (blurred) {
             Crossfade(
                 targetState = (current as? FolderMedia.Photo)?.photo?.fullUrl,
                 animationSpec = tween(if (reduceMotion) FADE_MS else BROWSE_MS),
                 label = "backdrop",
-            ) { url -> if (url != null) BlurredPhotoBackdrop(url) }
+            ) { url -> if (url != null) BlurredImageBackdrop(url) }
         }
         when {
             state.loading && current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -356,7 +352,7 @@ fun PhotoScreen(
                         reduceMotion -> fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS))
 
                         // The slideshow blends slowly, the new picture settling from a little larger.
-                        state.slideshow -> {
+                        state.slideshowRunning -> {
                             val enter = fadeIn(tween(SLIDESHOW_MS)) + scaleIn(tween(SLIDESHOW_MS), initialScale = 1.06f)
                             enter togetherWith fadeOut(tween(SLIDESHOW_MS))
                         }
@@ -392,18 +388,11 @@ fun PhotoScreen(
                     }
 
                     is FolderMedia.Video -> {
-                        val player = video.player.takeIf { _ -> video.id == it.id }
-                        if (player == null) {
-                            VideoStill(it.item, playing = false)
-                        } else {
-                            // The texture follows the viewer's slides and fades, including the outgoing item.
-                            ContentFrame(
-                                player = player,
-                                modifier = Modifier.fillMaxSize(),
-                                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-                                contentScale = ContentScale.Fit,
-                                shutter = { VideoStill(it.item, playing = true) },
-                            )
+                        val selected = video.takeIf { state -> state.id == it.id }
+                        val source = selected?.source?.file?.video ?: it.previewSource
+                        val blur = wantsBlurredBackdrop(source, blurred)
+                        InlineVideoFrame(player = selected?.player, contentScale = ContentScale.Fit) {
+                            VideoStill(it, playing = selected?.player != null, blurred = blur)
                         }
                     }
                 }
@@ -446,7 +435,7 @@ fun PhotoScreen(
                 if (controlsVisible) {
                     ViewerControls(
                         state = state,
-                        playing = if (item is FolderMedia.Video) video.playing else state.slideshow,
+                        playing = playing,
                         playFocus = playFocus,
                         infoFocus = infoFocus,
                         menuFocus = menuFocus,
@@ -479,7 +468,7 @@ fun PhotoScreen(
                     .padding(end = PageEdge.dp, top = 90.dp, bottom = 56.dp),
                 contentAlignment = Alignment.BottomEnd,
             ) {
-                ViewerHints(video = item is FolderMedia.Video, slideshow = state.slideshow)
+                ViewerHints(state, playing)
             }
         }
 
@@ -513,10 +502,11 @@ fun PhotoScreen(
                     .background(LocalAccent.current.main),
             )
 
-            state.slideshow && current is FolderMedia.Photo ->
+            state.slideshowRunning && current is FolderMedia.Photo ->
                 SlideProgress(
                     key = state.index,
                     durationMs = state.slideMs,
+                    remainingMs = state.slideRemainingMs ?: state.slideMs,
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
         }
@@ -561,14 +551,9 @@ private fun ViewerControls(
                         onPrevious()
                     })
                 }
-                val playLabel = when {
-                    state.current is FolderMedia.Video -> if (playing) R.string.player_pause else R.string.player_play
-                    playing -> R.string.photo_slideshow_stop
-                    else -> R.string.photo_slideshow_start
-                }
                 ControlButton(
                     if (playing) GlacierIcons.Pause else GlacierIcons.Play,
-                    stringResource(playLabel),
+                    stringResource(state.playPauseLabel(playing)),
                     onClick = onPlayPause,
                     modifier = Modifier.focusRequester(playFocus),
                     big = true,
@@ -596,17 +581,28 @@ private fun ViewerControls(
     }
 }
 
+private fun PhotoState.playPauseLabel(playing: Boolean): Int = when {
+    slideshowRunning -> R.string.photo_slideshow_pause
+    slideshow == PhotoSlideshow.Paused -> R.string.photo_slideshow_resume
+    current !is FolderMedia.Video -> R.string.photo_slideshow_start
+    playing -> R.string.player_pause
+    else -> R.string.player_play
+}
+
 private val CaptionShadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 2f), 8f)
 
-/** A thin line filling from left to right over [durationMs], from the start again for each new [key]. */
+/** A line filling over the remaining display time of the current photo. */
 @Composable
 private fun SlideProgress(
     key: Int,
     durationMs: Long,
+    remainingMs: Long,
     modifier: Modifier,
 ) {
-    val progress = remember(key) { Animatable(0f) }
-    LaunchedEffect(key, durationMs) { progress.animateTo(1f, tween(durationMs.toInt(), easing = LinearEasing)) }
+    val progress = remember(key, durationMs, remainingMs) {
+        Animatable((1f - remainingMs.toFloat() / durationMs).coerceIn(0f, 1f))
+    }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(remainingMs.toInt(), easing = LinearEasing)) }
     Box(
         modifier
             .fillMaxWidth(progress.value)
@@ -652,32 +648,27 @@ private fun PhotoMenuHost(
                 onDismiss = { viewModel.showMenu(null) },
                 first = first,
             ) {
-                OptionRow(
-                    stringResource(if (video) R.string.photo_play_in_player else R.string.photo_slideshow_start),
-                    stringResource(if (video) R.string.photo_play_desc else R.string.photo_slideshow_desc),
-                    {
-                        viewModel.showMenu(null)
-                        viewModel.select()
-                    },
-                    Modifier.focusRequester(first),
-                    GlacierIcons.Play,
-                )
-                OptionRow(
-                    stringResource(R.string.photo_hint_details),
-                    stringResource(R.string.photo_details_desc),
-                    {
-                        viewModel.showMenu(null)
-                        viewModel.openDetails()
-                    },
-                    icon = GlacierIcons.Info,
-                )
-                if (item.canDelete) {
-                    OptionRow(
-                        stringResource(R.string.photo_delete),
-                        stringResource(if (video) R.string.video_delete_desc else R.string.photo_delete_desc),
-                        { viewModel.showMenu(PhotoMenu.ConfirmDelete) },
-                        icon = GlacierIcons.Trash,
-                    )
+                MediaOptionRows(item, first, inViewer = true) { action ->
+                    when (action) {
+                        MediaAction.OpenPhoto -> Unit
+
+                        MediaAction.PlayInPlayer -> {
+                            viewModel.showMenu(null)
+                            viewModel.openInPlayer()
+                        }
+
+                        MediaAction.Slideshow -> {
+                            viewModel.showMenu(null)
+                            viewModel.startSlideshow()
+                        }
+
+                        MediaAction.Details -> {
+                            viewModel.showMenu(null)
+                            viewModel.openDetails()
+                        }
+
+                        MediaAction.Delete -> viewModel.showMenu(PhotoMenu.ConfirmDelete)
+                    }
                 }
             }
         }
@@ -714,25 +705,22 @@ private fun MediaPhoto.placeholder(): ImageBitmap? {
  * "reduce motion"). The arrows are the physical keys and mirror with the layout like the browsing does.
  */
 @Composable
-private fun ViewerHints(video: Boolean, slideshow: Boolean) {
+private fun ViewerHints(state: PhotoState, playing: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(HINT_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (slideshow) {
-            HintItem(stringResource(R.string.player_pause)) { OkGlyph() }
-            HintItem(stringResource(R.string.photo_hint_controls)) { HintIcon(GlacierIcons.ChevronDown) }
-        } else {
+        if (!state.slideshowRunning) {
             HintItem(stringResource(R.string.photo_hint_browse)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     HintIcon(GlacierIcons.ChevronLeft)
                     HintIcon(GlacierIcons.ChevronRight)
                 }
             }
-            HintItem(stringResource(if (video) R.string.player_play else R.string.photo_hint_slideshow)) { OkGlyph() }
-            HintItem(stringResource(R.string.photo_hint_controls)) { HintIcon(GlacierIcons.ChevronDown) }
-            HintItem(stringResource(R.string.photo_hint_options)) { OptionsRing() }
         }
+        HintItem(stringResource(state.playPauseLabel(playing))) { OkGlyph() }
+        HintItem(stringResource(R.string.photo_hint_controls)) { HintIcon(GlacierIcons.ChevronDown) }
+        if (!state.slideshowRunning) HintItem(stringResource(R.string.photo_hint_options)) { OptionsRing() }
     }
 }
 
@@ -925,18 +913,22 @@ private fun PhotoImage(
 }
 
 /**
- * A video's frame until it plays, whole like a photo and like the video after it (a portrait video's frame
- * is not cropped to the screen); the play sign while its stream is not open yet.
+ * A video's whole frame until it plays, with the same background as the video and a play sign before its stream opens.
  */
 @Composable
-private fun VideoStill(video: MediaItem, playing: Boolean) {
+private fun VideoStill(
+    video: FolderMedia.Video,
+    playing: Boolean,
+    blurred: Boolean,
+) {
     val accent = LocalAccent.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AsyncImage(
-            model = video.thumbUrl ?: video.posterUrl,
+        VideoPreview(
+            video = video,
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (blurred) Modifier.aspectRatio(BackdropGeometry.FRAME_ASPECT) else Modifier.fillMaxSize(),
+            blurred = blurred,
         )
         if (!playing) {
             Box(

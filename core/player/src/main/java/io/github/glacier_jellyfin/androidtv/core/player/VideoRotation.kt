@@ -15,11 +15,22 @@ object VideoRotation {
     /** True for a turned picture, which the player rotates in its effects pipeline. */
     fun appliedByApp(degrees: Int?): Boolean = normalized(degrees) != 0
 
-    /**
-     * Width over height of a [width] by [height] picture as it is shown after [rotation], when that is under 1 (taller than
-     * wide); null for anything else and for an unknown size.
-     */
-    fun portraitAspect(
+    /** Correct a still only when its shape matches the stored video and a quarter-turn would swap its axes. */
+    fun frameCorrection(
+        videoWidth: Int,
+        videoHeight: Int,
+        clockwiseDegrees: Int,
+        frameWidth: Int,
+        frameHeight: Int,
+    ): Int {
+        val rotation = normalized(clockwiseDegrees)
+        if (rotation % HALF_TURN != QUARTER_TURN) return 0
+        if (videoWidth <= 0 || videoHeight <= 0 || videoWidth == videoHeight || frameWidth == frameHeight) return 0
+        return rotation.takeIf { (videoWidth > videoHeight) == (frameWidth > frameHeight) } ?: 0
+    }
+
+    /** Width over height of a picture as it is shown after [rotation], or null when its size is unknown. */
+    fun displayAspect(
         width: Int?,
         height: Int?,
         rotation: Int?,
@@ -27,7 +38,6 @@ object VideoRotation {
         if (width == null || height == null) return null
         if (width <= 0 || height <= 0) return null
         val turned = normalized(rotation) % HALF_TURN != 0
-        val aspect = if (turned) height.toFloat() / width else width.toFloat() / height
-        return aspect.takeIf { it < 1f }
+        return if (turned) height.toFloat() / width else width.toFloat() / height
     }
 }

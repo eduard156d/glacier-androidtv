@@ -223,7 +223,7 @@ private fun FavoriteCard(
         ItemKind.Episode -> ContinueCard(
             title = item.parentTitle ?: item.title,
             subtitle = episodeLine(item),
-            imageUrl = item.thumbUrl ?: item.showThumbUrl ?: item.posterUrl,
+            imageModel = item.thumbUrl ?: item.showThumbUrl ?: item.posterUrl,
             progress = item.progress,
             onClick = onClick,
             modifier = modifier,

@@ -11,6 +11,8 @@ import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackRepositor
 import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackSource
 import io.github.glacier_jellyfin.androidtv.core.data.playback.TranscodeStatus
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropFrame
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.core.player.GlacierPlayback
 import io.github.glacier_jellyfin.androidtv.core.player.GlacierPlayer
 import io.github.glacier_jellyfin.androidtv.core.player.StreamRequest
@@ -59,7 +61,7 @@ class InlineVideo(
     private val scope: CoroutineScope,
     private val onEnded: () -> Unit = {},
     private val onFailed: ((UUID, Long, PlaybackSource?) -> Unit)? = null,
-    /** Whether a portrait video gets a blurred background (Settings), read when a video opens. */
+    /** Whether to fill a video's margins with a blurred background, read when a video opens. */
     private val blurredBackground: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(InlineVideoState())
@@ -70,6 +72,7 @@ class InlineVideo(
     private var requestedPosition = 0L
     private var firstFrame = false
     private var playOnReady = true
+    private var currentBackdropFrame: BackdropFrame? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -118,16 +121,23 @@ class InlineVideo(
         startMs: Long = 0,
         delayMs: Long = 0,
         recovering: Boolean = false,
+        autoPlay: Boolean = true,
+        backdropFrame: BackdropFrame? = null,
     ) {
-        if (_state.value.id == id && (_state.value.player != null || opening?.isActive == true)) return
+        val alreadyOpen = _state.value.player != null || opening?.isActive == true
+        if (_state.value.id == id && currentBackdropFrame == backdropFrame && alreadyOpen) return
         release()
+        currentBackdropFrame = backdropFrame
         requestedPosition = startMs
+        playOnReady = autoPlay
         _state.update { it.copy(id = id, playing = playOnReady) }
         opening = scope.launch {
             try {
                 delay(delayMs)
                 val source = playback.open(id, startMs = startMs, audioIndex = null, subtitleIndex = null)
                 _state.update { it.copy(source = source) }
+                val backdropAspect = backdropFrame?.aspect ?: BackdropGeometry.FRAME_ASPECT
+                val useBackdrop = wantsBlurredBackdrop(source.file?.video, blurredBackground(), backdropAspect)
                 val created = GlacierPlayer.create(
                     context,
                     StreamRequest(
@@ -142,7 +152,8 @@ class InlineVideo(
                         videoRotation = source.file?.video?.rotation,
                         videoWidth = source.file?.video?.width,
                         videoHeight = source.file?.video?.height,
-                        blurredBackground = wantsBlurredBackdrop(source.file?.video, blurredBackground()),
+                        blurredBackground = useBackdrop,
+                        backdropFrame = backdropFrame,
                     ),
                 )
                 val player = created.player
@@ -160,21 +171,15 @@ class InlineVideo(
         }
     }
 
-    fun togglePlay() {
+    fun play() {
+        if (_state.value.id == null) return
+        playOnReady = true
         val player = _state.value.player
-        if (player == null) {
-            if (opening?.isActive == true) {
-                playOnReady = !playOnReady
-                _state.update { it.copy(playing = playOnReady) }
-            }
-            return
-        }
-        if (player.playbackState == Player.STATE_ENDED) {
+        if (player?.playbackState == Player.STATE_ENDED) {
             player.seekToDefaultPosition()
-            player.play()
-        } else {
-            player.playWhenReady = !player.playWhenReady
         }
+        player?.play()
+        _state.update { it.copy(playing = true) }
     }
 
     fun pause() {
@@ -194,6 +199,7 @@ class InlineVideo(
         requestedPosition = 0L
         firstFrame = false
         playOnReady = true
+        currentBackdropFrame = null
     }
 
     private fun startTicker(player: ExoPlayer, source: PlaybackSource) {

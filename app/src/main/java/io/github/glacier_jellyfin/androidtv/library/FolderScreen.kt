@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -86,9 +87,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.compose.ContentFrame
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -113,7 +111,6 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierShapes
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierText
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalAccent
 import io.github.glacier_jellyfin.androidtv.core.designsystem.MarqueeText
-import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionRow
 import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionsPanel
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillShape
@@ -122,6 +119,8 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.SpinningDiamond
 import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
 import io.github.glacier_jellyfin.androidtv.core.designsystem.focusFrame
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberEdgeSpec
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropFrame
+import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.detail.crumbLevel
 import io.github.glacier_jellyfin.androidtv.navigation.BackFromTop
 import io.github.glacier_jellyfin.androidtv.navigation.LocalLibraryKinds
@@ -234,7 +233,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
     // Back from a card's options (or from the delete question): the focus lands on the card again. After a delete
     // the reload's focus above takes it to the card that took its place.
     var optionsOpened by remember { mutableStateOf(false) }
-    val optionsOpen = state.options != null
+    val optionsOpen = state.options != null || state.info != null
     LaunchedEffect(optionsOpen) {
         if (optionsOpen) {
             optionsOpened = true
@@ -329,7 +328,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
                     if (gallery) {
                         GalleryLayout(content, sections, header, toolbar, viewModel, remembered, {
                             requesters.getOrPut(it) { FocusRequester() }
-                        }, page, onStage = { stageInFront = it })
+                        }, page, blurredBackground = settings.blurredBackground, onStage = { stageInFront = it })
                     } else {
                         GridLayout(content, sections, settings, header, toolbar, viewModel, remembered, {
                             requesters.getOrPut(it) { FocusRequester() }
@@ -390,12 +389,13 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
         }
 
         state.options?.let { MediaOptionsHost(it, viewModel) }
+        state.info?.let { PhotoInfoPanel(it, onDismiss = viewModel::closeDetails) }
     }
 }
 
 /**
  * What holding OK on a photo or video card opens: its options in a panel, or the question before deleting it.
- * Photo: open, start the slideshow here, delete. Video: play, delete. Delete only when the server allows it.
+ * The folder's cards share their slideshow, details and delete actions with the full-screen viewer.
  */
 @Composable
 private fun MediaOptionsHost(options: MediaOptions, viewModel: FolderViewModel) {
@@ -418,32 +418,13 @@ private fun MediaOptionsHost(options: MediaOptions, viewModel: FolderViewModel) 
         onDismiss = viewModel::closeOptions,
         first = first,
     ) {
-        mediaActions(item).forEachIndexed { index, action ->
-            val modifier = if (index == 0) Modifier.focusRequester(first) else Modifier
+        MediaOptionRows(item, first) { action ->
             when (action) {
-                MediaAction.Open -> OptionRow(
-                    stringResource(if (video) R.string.player_play else R.string.photo_open),
-                    stringResource(if (video) R.string.photo_play_desc else R.string.photo_open_desc),
-                    { viewModel.open(item, inPlayer = video) },
-                    modifier,
-                    if (video) GlacierIcons.Play else GlacierIcons.Maximize,
-                )
-
-                MediaAction.Slideshow -> OptionRow(
-                    stringResource(R.string.photo_slideshow_start),
-                    stringResource(R.string.photo_slideshow_desc),
-                    { (item as? FolderMedia.Photo)?.let(viewModel::startSlideshow) },
-                    modifier,
-                    GlacierIcons.Play,
-                )
-
-                MediaAction.Delete -> OptionRow(
-                    stringResource(R.string.photo_delete),
-                    stringResource(if (video) R.string.video_delete_desc else R.string.photo_delete_desc),
-                    viewModel::askDelete,
-                    modifier,
-                    GlacierIcons.Trash,
-                )
+                MediaAction.OpenPhoto -> viewModel.open(item)
+                MediaAction.PlayInPlayer -> viewModel.open(item, inPlayer = true)
+                MediaAction.Slideshow -> viewModel.startSlideshow(item)
+                MediaAction.Details -> viewModel.openDetails(item)
+                MediaAction.Delete -> viewModel.askDelete()
             }
         }
     }
@@ -652,7 +633,7 @@ private fun LazyGridScope.mediaCards(
                     is FolderMedia.Video -> ContinueCard(
                         title = item.name,
                         subtitle = videoLine(item.item),
-                        imageUrl = item.item.thumbUrl,
+                        imageModel = rememberVideoThumbnailModel(item),
                         progress = item.item.progress,
                         onClick = { onOpen(item) },
                         modifier = modifier,
@@ -692,6 +673,7 @@ private fun GalleryLayout(
     remembered: (String) -> Modifier,
     requester: (String) -> FocusRequester,
     modifier: Modifier,
+    blurredBackground: Boolean,
     onStage: (Boolean) -> Unit,
 ) {
     val sizes = LocalCardSizes.current
@@ -706,15 +688,32 @@ private fun GalleryLayout(
         tween(GLIDE_MS, easing = FastOutSlowInEasing),
         label = "front",
     )
-    DisposableEffect(Unit) { onDispose { onStage(false) } }
-    Box(modifier) {
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.showPreview(null)
+            onStage(false)
+        }
+    }
+    BoxWithConstraints(modifier) {
         // In front the picture narrows to the space above its name and the row, so all of it shows.
         val density = LocalDensity.current
         val below = with(density) { rowHeight.toDp() } + PICTURE_GAP.dp
+        // Measure the final preview area so the video effect doesn't have to follow the entrance animation.
+        val frame = with(density) {
+            val width = constraints.maxWidth - 2 * PageEdge.dp.roundToPx()
+            val height = constraints.maxHeight - PICTURE_TOP.dp.roundToPx() - below.roundToPx()
+            if (rowHeight > 0 && width > 0 && height > 0) BackdropFrame(width, height) else null
+        }.takeIf { blurredBackground }
+        LaunchedEffect(onRow, preview?.id, frame, blurredBackground) {
+            val ready = !blurredBackground || frame != null
+            viewModel.showPreview(preview.takeIf { onRow && ready }, frame)
+        }
         Backdrop(
             preview,
             previewVideo,
             inFront = onRow,
+            blurredBackground = blurredBackground,
+            frame = frame,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
@@ -765,8 +764,6 @@ private fun GalleryLayout(
                         .onFocusChanged {
                             onRow = it.hasFocus
                             onStage(it.hasFocus)
-                            // Up to the folders the video stops; back in the row it starts again.
-                            viewModel.showPreview(if (it.hasFocus) preview else null)
                         }
                         .onSizeChanged { rowHeight = it.height }
                         // Not the tile nearest to where the focus came from: a request for one tile is left alone.
@@ -795,10 +792,7 @@ private fun GalleryLayout(
                             labelled = sections.size > 1,
                             onOpen = { viewModel.open(it, inPlayer = true) },
                             onOptions = viewModel::showOptions,
-                            onFocus = {
-                                preview = it
-                                viewModel.showPreview(it)
-                            },
+                            onFocus = { preview = it },
                             remembered = remembered,
                         )
                     }
@@ -857,47 +851,45 @@ private fun Strip(
  * large as its space allows. A video plays in it once [video] has its stream, in front with the play
  * sign until then.
  */
-@androidx.annotation.OptIn(UnstableApi::class) // ContentFrame
 @Composable
-private fun Backdrop(media: FolderMedia?, video: InlineVideoState, inFront: Boolean, modifier: Modifier) {
+private fun Backdrop(
+    media: FolderMedia?,
+    video: InlineVideoState,
+    inFront: Boolean,
+    blurredBackground: Boolean,
+    frame: BackdropFrame?,
+    modifier: Modifier,
+) {
     val scale = if (inFront) ContentScale.Fit else ContentScale.Crop
     Box(modifier.background(GlacierColors.Void)) {
         Crossfade(targetState = media, label = "preview") { shown ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (shown) {
-                    is FolderMedia.Photo -> AsyncImage(
-                        model = shown.photo.fullUrl,
-                        contentDescription = shown.name,
-                        contentScale = scale,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    is FolderMedia.Video -> {
-                        val player = video.player.takeIf { video.id == shown.id }
+                    is FolderMedia.Photo -> {
+                        if (inFront && blurredBackground) BlurredImageBackdrop(shown.photo.fullUrl)
                         AsyncImage(
-                            model = shown.item.thumbUrl,
+                            model = shown.photo.fullUrl,
                             contentDescription = shown.name,
                             contentScale = scale,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (player != null) {
-                            ContentFrame(
-                                player = player,
-                                modifier = Modifier.fillMaxSize(),
-                                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                    }
+
+                    is FolderMedia.Video -> {
+                        val selected = video.takeIf { it.id == shown.id }
+                        val source = selected?.source?.file?.video ?: shown.previewSource
+                        val frameAspect = frame?.aspect ?: BackdropGeometry.FRAME_ASPECT
+                        val blurred = wantsBlurredBackdrop(source, inFront && blurredBackground, frameAspect)
+                        InlineVideoFrame(player = selected?.player, contentScale = scale) {
+                            VideoPreview(
+                                video = shown,
+                                contentDescription = shown.name,
                                 contentScale = scale,
+                                modifier = Modifier.fillMaxSize(),
+                                blurred = blurred,
                             )
-                        } else if (inFront) {
-                            Box(
-                                Modifier.size(84.dp).clip(PillShape).background(LocalAccent.current.main),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    GlacierIcons.Play,
-                                    contentDescription = null,
-                                    tint = GlacierColors.Void,
-                                    modifier = Modifier.size(32.dp),
-                                )
+                            if (selected?.player == null && inFront) {
+                                PreviewPlayIcon()
                             }
                         }
                     }
@@ -905,6 +897,23 @@ private fun Backdrop(media: FolderMedia?, video: InlineVideoState, inFront: Bool
                     null -> Unit
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewPlayIcon() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(84.dp).clip(PillShape).background(LocalAccent.current.main),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                GlacierIcons.Play,
+                contentDescription = null,
+                tint = GlacierColors.Void,
+                modifier = Modifier.size(32.dp),
+            )
         }
     }
 }
@@ -1173,8 +1182,8 @@ private fun GalleryTile(
     modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(GlacierShapes.RadiusSm)
-    val url = when (media) {
-        is FolderMedia.Video -> media.item.thumbUrl
+    val imageModel = when (media) {
+        is FolderMedia.Video -> rememberVideoThumbnailModel(media)
         is FolderMedia.Photo -> media.photo.thumbUrl
     }
     GlacierCard(onClick = onClick, modifier = modifier.width(STRIP_WIDTH.dp), onLongClick = onLongClick) { focused ->
@@ -1187,7 +1196,7 @@ private fun GalleryTile(
                 .focusFrame(focused, shape)
                 .clip(shape),
         ) {
-            Artwork(url, Modifier.fillMaxSize())
+            Artwork(imageModel, Modifier.fillMaxSize())
             HoldOkMark(
                 focused,
                 LocalAccent.current.main,

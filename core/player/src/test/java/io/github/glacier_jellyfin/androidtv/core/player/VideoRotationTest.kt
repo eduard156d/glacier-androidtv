@@ -25,11 +25,27 @@ class VideoRotationTest {
     }
 
     @Test
-    fun portraitAspectFollowsTheRotation() {
-        assertEquals(0.5625f, VideoRotation.portraitAspect(1080, 1920, 0)!!, 0.001f)
-        assertEquals(0.5625f, VideoRotation.portraitAspect(1920, 1080, 90)!!, 0.001f)
-        assertNull(VideoRotation.portraitAspect(1920, 1080, 0))
-        assertNull(VideoRotation.portraitAspect(1080, 1920, 270))
-        assertNull(VideoRotation.portraitAspect(null, 1920, 0))
+    fun displayAspectFollowsTheRotation() {
+        assertEquals(0.5625f, VideoRotation.displayAspect(1080, 1920, 0)!!, 0.001f)
+        assertEquals(0.5625f, VideoRotation.displayAspect(1920, 1080, 90)!!, 0.001f)
+        assertEquals(16f / 9f, VideoRotation.displayAspect(1920, 1080, 0)!!, 0.001f)
+        assertEquals(16f / 9f, VideoRotation.displayAspect(1080, 1920, 270)!!, 0.001f)
+        assertNull(VideoRotation.displayAspect(null, 1920, 0))
+    }
+
+    @Test
+    fun aSidewaysStillFollowsTheVideoTurnInEitherDirection() {
+        assertEquals(90, VideoRotation.frameCorrection(1920, 1080, 90, 720, 405))
+        assertEquals(270, VideoRotation.frameCorrection(1920, 1080, -90, 720, 405))
+        assertEquals(270, VideoRotation.frameCorrection(1080, 1920, 270, 405, 720))
+    }
+
+    @Test
+    fun uprightAndAmbiguousStillsAreNotTurnedAgain() {
+        assertEquals(0, VideoRotation.frameCorrection(1920, 1080, 90, 405, 720))
+        assertEquals(0, VideoRotation.frameCorrection(1080, 1920, 0, 405, 720))
+        assertEquals(0, VideoRotation.frameCorrection(1920, 1080, 180, 720, 405))
+        assertEquals(0, VideoRotation.frameCorrection(1920, 1080, 90, 720, 720))
+        assertEquals(0, VideoRotation.frameCorrection(0, 1080, 90, 720, 405))
     }
 }

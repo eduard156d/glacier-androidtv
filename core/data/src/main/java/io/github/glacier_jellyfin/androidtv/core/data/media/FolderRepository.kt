@@ -2,6 +2,8 @@ package io.github.glacier_jellyfin.androidtv.core.data.media
 
 import io.github.glacier_jellyfin.androidtv.core.data.Session
 import io.github.glacier_jellyfin.androidtv.core.data.SessionManager
+import io.github.glacier_jellyfin.androidtv.core.data.playback.SourceVideo
+import io.github.glacier_jellyfin.androidtv.core.data.playback.toSourceVideo
 import io.github.glacier_jellyfin.androidtv.core.data.settings.FolderSettings
 import io.github.glacier_jellyfin.androidtv.core.data.settings.FolderSort
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SettingsRepository
@@ -23,6 +25,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
 
 /** What a folder lists, sorted by [name] or [date]: a subfolder, video or photo. */
@@ -62,12 +65,13 @@ sealed interface FolderMedia : FolderEntry {
     /** The server lets this user delete it; only known where the viewer's list was loaded, else false. */
     val canDelete: Boolean
 
-    /** [added]: when it came to the library, for music videos sorted by that. */
+    /** [added]: when it came to the library. [previewSource]: a home video's dimensions and rotation for its still. */
     data class Video(
         val item: MediaItem,
         override val date: LocalDateTime?,
         val added: LocalDateTime? = null,
         override val canDelete: Boolean = false,
+        val previewSource: SourceVideo? = null,
     ) : FolderMedia {
         override val id: UUID get() = item.id
         override val name: String get() = item.title
@@ -135,11 +139,12 @@ class FolderRepository @Inject constructor(
                 }
                 all.single().id
             }
-            val items = children(session, parent, withDelete)
+            val showLivePhotoClips = settings.settings.value.folders.showLivePhotoClips
+            val items = children(session, parent, withDelete, withPath = !showLivePhotoClips)
             FolderContent(
                 id = parent,
                 folders = items.filter { it.isFolder == true }.map { MediaFolder(it.id, it.name.orEmpty(), it.taken) },
-                media = media(session, items),
+                media = media(session, items, showLivePhotoClips),
                 trail = ancestors?.await()?.let { trail(it, severalLibraries = libraries.await().size > 1) }.orEmpty(),
             )
         }
@@ -148,7 +153,9 @@ class FolderRepository @Inject constructor(
     /** The videos and photos of [folderId] in the order the profile sorts folders by. */
     suspend fun media(folderId: UUID): List<FolderMedia> = withContext(Dispatchers.IO) {
         val session = checkNotNull(sessions.session.value) { "No profile is signed in" }
-        media(session, children(session, folderId, withDelete = true)).sortedFor(settings.settings.value.folders)
+        val folders = settings.settings.value.folders
+        val items = children(session, folderId, withDelete = true, withPath = !folders.showLivePhotoClips)
+        media(session, items, folders.showLivePhotoClips).sortedFor(folders)
     }
 
     /** Deletes the photo or video [id] from the server, for everyone; only for what the server allows this user. */
@@ -227,17 +234,31 @@ class FolderRepository @Inject constructor(
         media(session, items).filterIsInstance<FolderMedia.Video>()
     }
 
-    private suspend fun media(session: Session, items: List<BaseItemDto>): List<FolderMedia> {
+    private suspend fun media(
+        session: Session,
+        items: List<BaseItemDto>,
+        showLivePhotoClips: Boolean = true,
+    ): List<FolderMedia> {
         val mapper = MediaMapper(session.api)
+        val photos = items.asSequence().filter { it.isPhoto }
+            .mapNotNull { dto -> mapper.photo(dto)?.let { dto.id to it } }.toMap()
+        val stillStems = if (showLivePhotoClips) {
+            emptySet()
+        } else {
+            livePhotoStems(items.asSequence().filter { it.id in photos }.map { it.path })
+        }
         val videos = items.filter { it.isVideo }
         val screened = ageFilter.screen(videos.map(mapper::item)).associateBy { it.id }
         return items.mapNotNull { dto ->
             when {
                 dto.isVideo -> screened[dto.id]?.let {
-                    FolderMedia.Video(it, dto.taken, dto.dateCreated, dto.canDelete == true)
+                    if (dto.type == BaseItemKind.VIDEO && isLivePhotoClip(dto.path, it.runtimeMs, stillStems)) {
+                        return@let null
+                    }
+                    FolderMedia.Video(it, dto.taken, dto.dateCreated, dto.canDelete == true, dto.previewSource)
                 }
 
-                dto.isPhoto -> mapper.photo(dto)?.let { FolderMedia.Photo(it, dto.taken, dto.canDelete == true) }
+                dto.isPhoto -> photos[dto.id]?.let { FolderMedia.Photo(it, dto.taken, dto.canDelete == true) }
 
                 else -> null
             }
@@ -255,14 +276,17 @@ class FolderRepository @Inject constructor(
         session: Session,
         parentId: UUID,
         withDelete: Boolean = false,
+        withPath: Boolean = false,
     ) = session.api.libraryApi.getItems(
         userId = session.userId,
         parentId = parentId,
         sortBy = listOf(ItemSortBy.SORT_NAME),
-        // The aspect ratio sizes a photo's BlurHash placeholder when the item has no width and height.
+        // Media streams give video previews their display rotation. The image ratio sizes photo placeholders.
         fields = listOfNotNull(
             ItemFields.DATE_CREATED,
             ItemFields.PRIMARY_IMAGE_ASPECT_RATIO,
+            ItemFields.MEDIA_STREAMS,
+            ItemFields.PATH.takeIf { withPath },
             ItemFields.CAN_DELETE.takeIf { withDelete },
             ItemFields.PRODUCTION_LOCATIONS.takeIf { withDelete },
         ),
@@ -274,6 +298,10 @@ class FolderRepository @Inject constructor(
         session.api.libraryApi.getAncestors(itemId = folderId, userId = session.userId).content
 
     private val BaseItemDto.isVideo: Boolean get() = isFolder != true && mediaType == MediaType.VIDEO
+
+    private val BaseItemDto.previewSource: SourceVideo?
+        get() = mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }?.toSourceVideo()
+            ?.takeIf { type == BaseItemKind.VIDEO }
 
     private val BaseItemDto.isPhoto: Boolean get() = isFolder != true && type == BaseItemKind.PHOTO
 

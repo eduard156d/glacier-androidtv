@@ -1,5 +1,6 @@
 package io.github.glacier_jellyfin.androidtv.library
 
+import io.github.glacier_jellyfin.androidtv.core.data.playback.SourceVideo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,40 +8,25 @@ import org.junit.Test
 
 class BlurredBackdropTest {
     @Test
-    fun `a tall picture is portrait and a wide one is not`() {
-        assertTrue(isPortrait(1080, 1920))
-        assertFalse(isPortrait(1920, 1080))
-        assertFalse(isPortrait(1440, 1080))
-        assertFalse(isPortrait(1080, 1080))
-    }
-
-    @Test
-    fun `a quarter turn swaps the sides`() {
-        assertTrue(isPortrait(1920, 1080, rotationDegrees = 90))
-        assertTrue(isPortrait(1920, 1080, rotationDegrees = 270))
-        assertTrue(isPortrait(1920, 1080, rotationDegrees = -90))
-        assertFalse(isPortrait(1080, 1920, rotationDegrees = 90))
-    }
-
-    @Test
-    fun `a half turn or an odd angle leaves the sides`() {
-        assertTrue(isPortrait(1080, 1920, rotationDegrees = 180))
-        assertFalse(isPortrait(1920, 1080, rotationDegrees = 180))
-        assertFalse(isPortrait(1920, 1080, rotationDegrees = 45))
-    }
-
-    @Test
-    fun `the shape of the pixels counts`() {
-        // 720 x 1280 with wide pixels shows as 1080 x 1280, still tall, and as 1440 x 1280 once they are twice as wide.
-        assertTrue(isPortrait(720, 1280, pixelWidthHeightRatio = 1.5f))
-        assertFalse(isPortrait(720, 1280, pixelWidthHeightRatio = 2f))
-    }
-
-    @Test
-    fun `an unknown size is not portrait`() {
-        assertFalse(isPortrait(0, 1920))
-        assertFalse(isPortrait(1080, 0))
-        assertFalse(isPortrait(-1, -1))
+    fun `still and playback use blur for fitted SDR content when enabled`() {
+        val landscape = SourceVideo(
+            codec = null,
+            profile = null,
+            width = 1440,
+            height = 1080,
+            bitDepth = null,
+            frameRate = null,
+            rangeType = "SDR",
+            dolbyVisionProfile = null,
+        )
+        assertTrue(wantsBlurredBackdrop(landscape, enabled = true))
+        assertTrue(wantsBlurredBackdrop(landscape.copy(width = 1920, rotation = 90), enabled = true))
+        assertTrue(wantsBlurredBackdrop(landscape.copy(width = 2560), enabled = true))
+        assertFalse(wantsBlurredBackdrop(landscape.copy(width = 1920), enabled = true))
+        assertTrue(wantsBlurredBackdrop(landscape.copy(width = 1920), enabled = true, frameAspect = 2.75f))
+        assertFalse(wantsBlurredBackdrop(landscape.copy(rangeType = "HDR10"), enabled = true))
+        assertFalse(wantsBlurredBackdrop(landscape, enabled = false))
+        assertFalse(wantsBlurredBackdrop(null, enabled = true))
     }
 
     @Test

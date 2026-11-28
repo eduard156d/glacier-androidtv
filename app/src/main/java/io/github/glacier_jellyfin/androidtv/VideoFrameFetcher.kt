@@ -16,6 +16,7 @@ import coil3.request.Options
 import coil3.size.pxOrElse
 import io.github.glacier_jellyfin.androidtv.core.data.media.VideoFrames
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.player.VideoRotation
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,7 @@ import okio.FileSystem
 
 /** A video frame to load: the key of one frame (no credentials), what the loader's disk cache stores it under. */
 internal data class VideoFrameRequest(val frame: VideoFrames.Frame) {
-    val key: String get() = VideoFrames.encode(frame.streamUrl, frame.positionMs)
+    val key: String get() = "upright:${VideoFrames.encode(frame.streamUrl, frame.positionMs)}"
 }
 
 /** Routes a `glacier-frame:` string to [VideoFrameFetcher] instead of treating it as a URL. */
@@ -139,7 +140,7 @@ internal class VideoFrameFetcher(
         val height: Int,
         val rotation: Int,
     ) {
-        val quarterTurn = rotation % HALF_TURN == QUARTER_TURN
+        val quarterTurn = VideoRotation.normalized(rotation) % HALF_TURN == QUARTER_TURN
         val shownWidth = if (quarterTurn) height else width
         val shownHeight = if (quarterTurn) width else height
         val known = shownWidth > 0 && shownHeight > 0
@@ -148,12 +149,9 @@ internal class VideoFrameFetcher(
          * Phones store a portrait video landscape with a rotation. Whether the retriever turned the frame already
          * differs between devices, so the frame is only turned when its shape is not the shown one.
          */
-        fun upright(bitmap: Bitmap): Bitmap {
-            if (!quarterTurn || !known || shownWidth == shownHeight) return bitmap
-            if ((shownHeight > shownWidth) == (bitmap.height > bitmap.width)) return bitmap
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-            return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        }
+        fun upright(bitmap: Bitmap): Bitmap = bitmap.rotateBy(
+            VideoRotation.frameCorrection(width, height, rotation, bitmap.width, bitmap.height),
+        )
     }
 
     private fun MediaMetadataRetriever.number(key: Int): Int = extractMetadata(key)?.toIntOrNull() ?: 0
@@ -183,4 +181,10 @@ internal class VideoFrameFetcher(
         /** Frames that failed already, so a failing video is logged once. */
         val failed = ConcurrentHashMap<String, Boolean>()
     }
+}
+
+internal fun Bitmap.rotateBy(clockwiseDegrees: Int): Bitmap {
+    if (clockwiseDegrees == 0) return this
+    val matrix = Matrix().apply { postRotate(clockwiseDegrees.toFloat()) }
+    return Bitmap.createBitmap(this, 0, 0, width, height, matrix, true)
 }

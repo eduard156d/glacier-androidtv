@@ -821,7 +821,11 @@
     <string name="settings_blurred_background">Unscharfer Hintergrund</string>
     <string name="settings_blurred_background_sub">Füllt die schwarzen Ränder um Fotos und Videos mit einer unscharfen Kopie</string>
     <string name="settings_live_photo_clips">Live-Foto-Clips anzeigen</string>
-    <string name="settings_live_photo_clips_sub">Zeigt die kurzen Videos zu Live-Fotos zusätzlich zu ihren Standbildern.</string>
+    <string name="settings_live_photo_clips_sub">Spielt den Clip eines Live-Fotos im Vollbild einmal ab.</string>
+    <string name="settings_live_photo_sound">Ton für Live-Fotos</string>
+    <string name="settings_live_photo_sound_sub">Spielt Live-Foto-Clips mit ihrem Originalton ab.</string>
+    <string name="settings_live_photo_delay">Wartezeit für Live-Fotos</string>
+    <string name="settings_live_photo_delay_sub">So lange steht das Foto vor dem Clip. Bei kurzen Diashow-Intervallen kann der Clip früher starten.</string>
     <string name="settings_slide_time">Anzeigedauer pro Foto</string>
     <string name="settings_slide_time_sub">Wie lange eine Diashow in Fotos &amp; Videos jedes Foto zeigt. Videos laufen bis zu ihrem Ende</string>
     <string name="settings_slide_seconds">%1$d s</string>

@@ -4,13 +4,13 @@ import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderContent
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
+import io.github.glacier_jellyfin.androidtv.core.data.media.LivePhotoClip
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaItem
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaPhoto
 import io.github.glacier_jellyfin.androidtv.core.data.media.PhotoDetails
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaOptionsTest {
@@ -76,21 +76,23 @@ class MediaOptionsTest {
     }
 
     @Test
-    fun bothLivePhotoViewsOfferTheSameDeleteActionAndConfirmation() {
-        val clip = video(canDelete = true).copy(isLivePhoto = true)
-        val still = photo(canDelete = true, id = clip.id).copy(
+    fun aLivePhotoUsesPhotoActionsWithOrWithoutClipPlayback() {
+        val id = UUID.randomUUID()
+        val still = photo(canDelete = true, id = id).copy(
             attachedImageDetails = PhotoDetails(path = "/photos/live.jpg"),
         )
+        val motion = still.copy(liveClip = LivePhotoClip(id, 2_000L))
 
-        assertEquals(clip.id, still.id)
-        for (item in listOf(still, clip)) {
-            assertTrue(MediaAction.Delete in mediaActions(item))
-            assertTrue(MediaAction.Delete in mediaActions(item, inViewer = true))
+        assertEquals(still.id, motion.id)
+        for (item in listOf(still, motion)) {
+            val viewerActions = listOf(MediaAction.Slideshow, MediaAction.Details, MediaAction.Delete)
+            assertEquals(listOf(MediaAction.OpenPhoto) + viewerActions, mediaActions(item))
+            assertEquals(viewerActions, mediaActions(item, inViewer = true))
             assertEquals(R.string.live_photo_delete, deleteMenuLabel(item))
             assertEquals(R.string.live_photo_delete_title, deleteConfirmationTitle(item))
         }
         assertFalse(MediaAction.Delete in mediaActions(still.copy(canDelete = false)))
-        assertFalse(MediaAction.Delete in mediaActions(clip.copy(canDelete = false)))
+        assertFalse(MediaAction.Delete in mediaActions(motion.copy(canDelete = false)))
     }
 
     @Test

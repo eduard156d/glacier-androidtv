@@ -7,7 +7,9 @@ private const val MAX_LIVE_PHOTO_MS = 5_000L
 
 /** Matching uses the original server paths, including their directory, rather than item titles. */
 internal fun livePhotoStems(stillPaths: Sequence<String?>): Set<String> =
-    stillPaths.mapNotNull { it?.replace('\\', '/')?.fileStem() }.toSet()
+    stillPaths.mapNotNull(::livePhotoStillStem).toSet()
+
+internal fun livePhotoStillStem(path: String?): String? = path?.replace('\\', '/')?.fileStem()
 
 /** A short MOV alongside its still image is treated as an exported Live Photo clip. */
 internal fun isLivePhotoClip(path: String?, runtimeMs: Long?, stillStems: Set<String>): Boolean =

@@ -3,6 +3,7 @@ package io.github.glacier_jellyfin.androidtv.library
 import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -90,7 +91,11 @@ class InlineVideo(
             if (onFailed != null && !firstFrame) {
                 failPlayer("Video ended before showing a frame")
             } else {
-                onEnded()
+                val player = _state.value.player ?: return
+                scope.launch {
+                    yield()
+                    if (_state.value.player === player && player.playbackState == Player.STATE_ENDED) onEnded()
+                }
             }
         }
 
@@ -123,6 +128,7 @@ class InlineVideo(
         recovering: Boolean = false,
         autoPlay: Boolean = true,
         backdropFrame: BackdropFrame? = null,
+        muted: Boolean = false,
     ) {
         val alreadyOpen = _state.value.player != null || opening?.isActive == true
         if (_state.value.id == id && currentBackdropFrame == backdropFrame && alreadyOpen) return
@@ -157,6 +163,11 @@ class InlineVideo(
                     ),
                 )
                 val player = created.player
+                if (muted) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .build()
+                }
                 player.addListener(listener)
                 player.addAnalyticsListener(decoders)
                 player.playWhenReady = playOnReady
@@ -171,13 +182,14 @@ class InlineVideo(
         }
     }
 
-    fun play() {
+    fun play(restartEnded: Boolean = true) {
         if (_state.value.id == null) return
-        playOnReady = true
         val player = _state.value.player
         if (player?.playbackState == Player.STATE_ENDED) {
+            if (!restartEnded) return
             player.seekToDefaultPosition()
         }
+        playOnReady = true
         player?.play()
         _state.update { it.copy(playing = true) }
     }

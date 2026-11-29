@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
 import androidx.media3.common.Player
@@ -34,6 +36,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalReduceMotion
 internal fun InlineVideoFrame(
     player: Player?,
     contentScale: ContentScale,
+    keepStillComposed: Boolean = false,
     still: @Composable () -> Unit,
 ) {
     val presentation = rememberPresentationState(player)
@@ -46,19 +49,31 @@ internal fun InlineVideoFrame(
         }
         holdStill = waitingForFrame
     }
+    val showStill = waitingForFrame || holdStill
+    val reduceMotion = LocalReduceMotion.current
     Box(Modifier.fillMaxSize().clipToBounds()) {
         PlayerSurface(
             player = player,
             modifier = Modifier.resizeWithContentScale(contentScale, presentation.videoSizeDp),
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
         )
-        AnimatedVisibility(
-            visible = waitingForFrame || holdStill,
-            modifier = Modifier.matchParentSize(),
-            enter = EnterTransition.None,
-            exit = if (LocalReduceMotion.current) ExitTransition.None else fadeOut(tween(STILL_FADE_MS)),
-        ) {
-            Box(Modifier.fillMaxSize().background(GlacierColors.Void)) { still() }
+        if (keepStillComposed) {
+            // A Live Photo returns to this same image; keep it ready when its clip ends.
+            val opacity by animateFloatAsState(
+                if (showStill) 1f else 0f,
+                tween(if (showStill || reduceMotion) 0 else STILL_FADE_MS),
+                label = "liveStill",
+            )
+            Box(Modifier.matchParentSize().alpha(opacity).background(GlacierColors.Void)) { still() }
+        } else {
+            AnimatedVisibility(
+                visible = showStill,
+                modifier = Modifier.matchParentSize(),
+                enter = EnterTransition.None,
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(STILL_FADE_MS)),
+            ) {
+                Box(Modifier.fillMaxSize().background(GlacierColors.Void)) { still() }
+            }
         }
     }
 }

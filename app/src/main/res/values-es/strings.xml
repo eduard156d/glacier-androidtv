@@ -842,7 +842,11 @@
     <string name="settings_blurred_background">Fondo desenfocado</string>
     <string name="settings_blurred_background_sub">Rellena las barras negras alrededor de las fotos y los vídeos con una copia desenfocada</string>
     <string name="settings_live_photo_clips">Mostrar clips de Live Photos</string>
-    <string name="settings_live_photo_clips_sub">Muestra los clips cortos de las Live Photos junto a sus imágenes fijas.</string>
+    <string name="settings_live_photo_clips_sub">Reproduce el clip una vez al ver una Live Photo a pantalla completa.</string>
+    <string name="settings_live_photo_sound">Sonido de Live Photos</string>
+    <string name="settings_live_photo_sound_sub">Reproduce los clips de Live Photos con su sonido original.</string>
+    <string name="settings_live_photo_delay">Espera de Live Photos</string>
+    <string name="settings_live_photo_delay_sub">Tiempo que se muestra la foto antes del clip. En una presentación con intervalos cortos, el clip puede empezar antes.</string>
     <string name="settings_slide_time">Tiempo por foto</string>
     <string name="settings_slide_time_sub">Cuánto tiempo muestra cada foto una presentación en Fotos y videos. Los videos se reproducen hasta el final</string>
     <string name="settings_slide_seconds">%1$d s</string>

@@ -828,7 +828,11 @@
     <string name="settings_blurred_background">Blurred background</string>
     <string name="settings_blurred_background_sub">Fills the black bars around photos and videos with a blurred copy</string>
     <string name="settings_live_photo_clips">Show Live Photo clips</string>
-    <string name="settings_live_photo_clips_sub">Shows the short clips associated with Live Photos alongside their still images.</string>
+    <string name="settings_live_photo_clips_sub">Plays each clip once when viewing a Live Photo full screen.</string>
+    <string name="settings_live_photo_sound">Live Photo sound</string>
+    <string name="settings_live_photo_sound_sub">Play the original sound of Live Photo clips.</string>
+    <string name="settings_live_photo_delay">Live Photo delay</string>
+    <string name="settings_live_photo_delay_sub">How long the still is shown before the clip plays. The clip can start sooner in a short slideshow interval.</string>
     <string name="settings_slide_time">Time per photo</string>
     <string name="settings_slide_time_sub">How long a slideshow in photos &amp; videos shows each photo. Videos play to their end</string>
     <string name="settings_slide_seconds">%1$d s</string>

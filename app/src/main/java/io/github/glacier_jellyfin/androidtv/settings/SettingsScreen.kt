@@ -868,7 +868,7 @@ private fun photoRows(
     return listOfNotNull(
         SettingGroup(
             stringResource(R.string.settings_group_slideshow),
-            listOf(
+            listOfNotNull(
                 SettingRow.Choice(
                     stringResource(R.string.settings_slide_time),
                     stringResource(R.string.settings_slide_time_sub),
@@ -890,6 +890,24 @@ private fun photoRows(
                     state.profile.folders.showLivePhotoClips,
                     onToggle = { viewModel.updateFolders { it.copy(showLivePhotoClips = !it.showLivePhotoClips) } },
                 ),
+                if (state.profile.folders.showLivePhotoClips) SettingRow.Toggle(
+                    stringResource(R.string.settings_live_photo_sound),
+                    stringResource(R.string.settings_live_photo_sound_sub),
+                    state.profile.folders.livePhotoSound,
+                    onToggle = { viewModel.updateFolders { it.copy(livePhotoSound = !it.livePhotoSound) } },
+                ) else null,
+                if (state.profile.folders.showLivePhotoClips) SettingRow.Choice(
+                    stringResource(R.string.settings_live_photo_delay),
+                    stringResource(R.string.settings_live_photo_delay_sub),
+                    FolderSettings.LivePhotoDelaySeconds.map { stringResource(R.string.settings_slide_seconds, it) },
+                    FolderSettings.LivePhotoDelaySeconds.indexOf(
+                        state.profile.folders.livePhotoDelaySeconds.takeIf { it in FolderSettings.LivePhotoDelaySeconds }
+                            ?: FolderSettings.DefaultLivePhotoDelaySeconds,
+                    ),
+                    onSelect = { i ->
+                        viewModel.updateFolders { it.copy(livePhotoDelaySeconds = FolderSettings.LivePhotoDelaySeconds[i]) }
+                    },
+                ) else null,
             ),
         ).takeIf { LibraryKind.HomeVideos in LocalLibraryKinds.current },
         SettingGroup(

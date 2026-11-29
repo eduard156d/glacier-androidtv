@@ -325,7 +325,7 @@ fun PhotoScreen(
         // Photos keep a backdrop behind their transitions. Videos draw theirs with the still and then with each frame.
         if (blurred) {
             Crossfade(
-                targetState = (current as? FolderMedia.Photo)?.photo,
+                targetState = (current as? FolderMedia.Photo)?.takeIf { it.liveClip == null }?.photo,
                 animationSpec = tween(if (reduceMotion) FADE_MS else BROWSE_MS),
                 label = "backdrop",
             ) { photo ->
@@ -374,19 +374,31 @@ fun PhotoScreen(
             ) {
                 when (it) {
                     is FolderMedia.Photo -> key(retry) {
-                        PhotoImage(
-                            photo = it.photo,
-                            previous = lastSharp,
-                            reduceMotion = reduceMotion,
-                            onSharp = { photo -> lastSharp = photo },
-                            onFailed = { failed ->
-                                if (failed) {
-                                    failedId = it.id
-                                } else if (failedId == it.id) {
-                                    failedId = null
-                                }
-                            },
-                        )
+                        val still: @Composable () -> Unit = {
+                            PhotoImage(
+                                photo = it.photo,
+                                previous = lastSharp,
+                                reduceMotion = reduceMotion,
+                                onSharp = { photo -> lastSharp = photo },
+                                onFailed = { failed ->
+                                    if (failed) {
+                                        failedId = it.id
+                                    } else if (failedId == it.id) {
+                                        failedId = null
+                                    }
+                                },
+                            )
+                        }
+                        val clip = it.liveClip
+                        if (clip == null) {
+                            still()
+                        } else {
+                            val player = if (video.id == clip.id && video.playing) video.player else null
+                            InlineVideoFrame(player, ContentScale.Fit, keepStillComposed = true) {
+                                if (blurred) BlurredImageBackdrop(rememberFullPhotoModel(it.photo))
+                                still()
+                            }
+                        }
                     }
 
                     is FolderMedia.Video -> {

@@ -12,6 +12,7 @@ import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderContent
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderRepository
+import io.github.glacier_jellyfin.androidtv.core.data.media.LivePhotoClip
 import io.github.glacier_jellyfin.androidtv.core.data.media.PhotoDetails
 import io.github.glacier_jellyfin.androidtv.core.data.media.PhotoLocation
 import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackRepository
@@ -70,6 +71,10 @@ data class PhotoState(
 
 enum class PhotoSlideshow { Off, Running, Paused }
 
+/** Give the clip room within the photo's interval. A long clip can still be cut off by the slideshow timer. */
+internal fun livePhotoDelayMs(delayMs: Long, clipMs: Long, slideMs: Long?): Long =
+    if (slideMs == null) delayMs else minOf(delayMs, (slideMs - clipMs).coerceAtLeast(0L))
+
 /** What is open over the viewer: the options of the current item, or the question before deleting it. */
 enum class PhotoMenu { Options, ConfirmDelete }
 
@@ -126,6 +131,9 @@ class PhotoViewModel @Inject constructor(
 
     private var photoTimer: Job? = null
     private var photoDeadlineMs: Long? = null
+    private var liveClipStart: Job? = null
+    private var liveClipStartAt: Long? = null
+    private var liveClipDelayRemaining: Long? = null
     private var active = true
     private var triedSmallerStream = false
 
@@ -214,7 +222,14 @@ class PhotoViewModel @Inject constructor(
         _state.update { it.copy(slideshow = PhotoSlideshow.Running) }
         when (current) {
             is FolderMedia.Video -> resumeVideo(current)
-            is FolderMedia.Photo -> startPhotoTimer(state.slideRemainingMs)
+            is FolderMedia.Photo -> {
+                val duration = startPhotoTimer(state.slideRemainingMs)
+                if (state.slideshow == PhotoSlideshow.Off) {
+                    prepareLivePhoto(current.liveClip, duration)
+                } else {
+                    resumeLivePhoto()
+                }
+            }
         }
     }
 
@@ -237,6 +252,7 @@ class PhotoViewModel @Inject constructor(
             null -> Unit
         }
         _state.update { it.copy(menu = menu) }
+        if (menu == null) resumeLivePhoto()
     }
 
     /**
@@ -278,6 +294,7 @@ class PhotoViewModel @Inject constructor(
     fun openDetails() {
         val item = _state.value.current ?: return
         if (_state.value.slideshowRunning) stopSlideshow()
+        if (item is FolderMedia.Photo) pauseLivePhoto()
         _info.value = PhotoInfoState(item)
         infoJob?.cancel()
         infoJob = viewModelScope.launch {
@@ -299,6 +316,7 @@ class PhotoViewModel @Inject constructor(
     fun closeDetails() {
         infoJob?.cancel()
         _info.value = null
+        resumeLivePhoto()
     }
 
     /** OK and Play/Pause share playback control, including when a video belongs to a slideshow. */
@@ -331,6 +349,7 @@ class PhotoViewModel @Inject constructor(
     /** Restore the preview after returning from the full player. A paused slideshow stays paused. */
     fun onResume() {
         active = true
+        resumeLivePhoto()
         val (id, position) = handedOver ?: return
         handedOver = null
         triedSmallerStream = false
@@ -358,6 +377,8 @@ class PhotoViewModel @Inject constructor(
     /** A photo stays for the slideshow's time; a video plays here to its end. */
     private fun showCurrent(startMs: Long = 0L) {
         cancelPhotoTimer()
+        cancelLiveClipStart()
+        liveClipDelayRemaining = null
         _state.update { it.copy(slideRemainingMs = null) }
         triedSmallerStream = false
         // The folder's grid focuses this item's card when it is shown again.
@@ -370,15 +391,19 @@ class PhotoViewModel @Inject constructor(
             )
 
             is FolderMedia.Photo -> {
-                inline.release()
-                if (_state.value.slideshowRunning) startPhotoTimer()
+                val slideMs = when (_state.value.slideshow) {
+                    PhotoSlideshow.Off -> null
+                    PhotoSlideshow.Running -> startPhotoTimer()
+                    PhotoSlideshow.Paused -> settings.settings.value.folders.slideSeconds * 1000L
+                }
+                prepareLivePhoto(current.liveClip, slideMs)
             }
 
             null -> inline.release()
         }
     }
 
-    private fun startPhotoTimer(remainingMs: Long? = null) {
+    private fun startPhotoTimer(remainingMs: Long? = null): Long {
         val slideMs = if (remainingMs != null) {
             _state.value.slideMs
         } else {
@@ -391,6 +416,54 @@ class PhotoViewModel @Inject constructor(
             delay(duration)
             advance()
         }
+        return duration
+    }
+
+    private fun prepareLivePhoto(clip: LivePhotoClip?, slideMs: Long?) {
+        finishLivePhoto()
+        if (clip == null) return
+        val delaySeconds = settings.settings.value.folders.livePhotoDelaySeconds.coerceAtLeast(0)
+        liveClipDelayRemaining = livePhotoDelayMs(delaySeconds * 1000L, clip.runtimeMs, slideMs)
+        resumeLivePhoto()
+    }
+
+    private fun resumeLivePhoto() {
+        val state = _state.value
+        val clip = (state.current as? FolderMedia.Photo)?.liveClip ?: return
+        if (!active || state.slideshow == PhotoSlideshow.Paused || state.menu != null || _info.value != null) return
+        if (liveClipStart?.isActive == true) return
+        val wait = liveClipDelayRemaining
+        if (wait == null) {
+            if (video.value.id == clip.id && !video.value.failed) inline.play(restartEnded = false)
+            return
+        }
+        // Prepare during the still's delay so buffering takes up less of the slideshow interval.
+        inline.open(clip.id, autoPlay = false, muted = !settings.settings.value.folders.livePhotoSound)
+        liveClipStartAt = SystemClock.elapsedRealtime() + wait
+        liveClipStart = viewModelScope.launch {
+            delay(wait)
+            liveClipDelayRemaining = null
+            liveClipStartAt = null
+            inline.play(restartEnded = false)
+        }
+    }
+
+    private fun pauseLivePhoto() {
+        liveClipStartAt?.let { liveClipDelayRemaining = (it - SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
+        cancelLiveClipStart()
+        inline.pause()
+    }
+
+    private fun finishLivePhoto() {
+        cancelLiveClipStart()
+        liveClipDelayRemaining = null
+        inline.release()
+    }
+
+    private fun cancelLiveClipStart() {
+        liveClipStart?.cancel()
+        liveClipStart = null
+        liveClipStartAt = null
     }
 
     /** The slideshow's next step; after the last one it ends there. */
@@ -399,7 +472,12 @@ class PhotoViewModel @Inject constructor(
     }
 
     private fun onVideoEnded() {
-        if (_state.value.slideshowRunning) advance()
+        val state = _state.value
+        when (state.current) {
+            is FolderMedia.Photo -> finishLivePhoto()
+            is FolderMedia.Video -> if (state.slideshowRunning) advance()
+            null -> Unit
+        }
     }
 
     private fun onVideoFailed(
@@ -408,6 +486,10 @@ class PhotoViewModel @Inject constructor(
         stalled: PlaybackSource?,
     ) {
         val state = _state.value
+        if ((state.current as? FolderMedia.Photo)?.liveClip?.id == id) {
+            finishLivePhoto()
+            return
+        }
         if (!active || state.current?.id != id) return
         if (state.slideshowRunning) {
             advance()
@@ -431,11 +513,12 @@ class PhotoViewModel @Inject constructor(
             cancelPhotoTimer()
             _state.update { it.copy(slideshow = PhotoSlideshow.Paused, slideRemainingMs = remaining) }
         }
-        inline.pause()
+        pauseLivePhoto()
     }
 
     private fun stopSlideshow() {
         cancelPhotoTimer()
+        if (_state.value.current is FolderMedia.Photo) finishLivePhoto()
         _state.update { it.copy(slideshow = PhotoSlideshow.Off, slideRemainingMs = null) }
     }
 
@@ -446,7 +529,7 @@ class PhotoViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        inline.release()
+        finishLivePhoto()
     }
 
     private companion object {

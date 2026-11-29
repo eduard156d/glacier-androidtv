@@ -67,6 +67,9 @@ data class MediaPhoto(
     val livePhotoVideo: SourceVideo? = null,
 )
 
+/** The short MOV to play inside the viewer while its still is showing as a photo. */
+data class LivePhotoClip(val id: UUID, val runtimeMs: Long)
+
 /** A video or photo of a folder, with the time it was taken, else the file's date. */
 sealed interface FolderMedia : FolderEntry {
     val id: UUID
@@ -74,8 +77,8 @@ sealed interface FolderMedia : FolderEntry {
     /** The server lets this user delete it; only known where the viewer's list was loaded, else false. */
     val canDelete: Boolean
 
-    /** A short MOV whose own primary image is the matching JPEG. Both views of it share the video id. */
-    val isLivePhoto: Boolean
+    /** A stand-in for a MOV with an attached JPEG. The two files share the video id for deletion. */
+    val isLivePhoto: Boolean get() = false
 
     /** [added]: when it came to the library. [previewSource]: a home video's dimensions and rotation for its still. */
     data class Video(
@@ -84,7 +87,6 @@ sealed interface FolderMedia : FolderEntry {
         val added: LocalDateTime? = null,
         override val canDelete: Boolean = false,
         val previewSource: SourceVideo? = null,
-        override val isLivePhoto: Boolean = false,
     ) : FolderMedia {
         override val id: UUID get() = item.id
         override val name: String get() = item.title
@@ -95,6 +97,7 @@ sealed interface FolderMedia : FolderEntry {
         override val date: LocalDateTime?,
         override val canDelete: Boolean = false,
         internal val attachedImageDetails: PhotoDetails? = null,
+        val liveClip: LivePhotoClip? = null,
     ) : FolderMedia {
         override val id: UUID get() = photo.id
         override val name: String get() = photo.name
@@ -160,7 +163,8 @@ class FolderRepository @Inject constructor(
                 all.single().id
             }
             val showLivePhotoClips = settings.settings.value.folders.showLivePhotoClips
-            val items = children(session, parent, withDelete, withPath = withDelete || !showLivePhotoClips)
+            val withPath = type == CollectionType.HOMEVIDEOS || withDelete || !showLivePhotoClips
+            val items = children(session, parent, withDelete, withPath = withPath)
             FolderContent(
                 id = parent,
                 folders = items.filter { it.isFolder == true }.map { MediaFolder(it.id, it.name.orEmpty(), it.taken) },
@@ -269,20 +273,22 @@ class FolderRepository @Inject constructor(
         val stillStems = livePhotoStems(items.asSequence().filter { it.id in photos }.map { it.path })
         val videos = items.filter { it.isVideo }
         val screened = ageFilter.screen(videos.map(mapper::item)).associateBy { it.id }
-        // Even with clips visible, identify pairs for the users who can delete them.
-        val videosWithStills = if (showLivePhotoClips) videos.filter { it.canDelete == true } else videos
-        val attachedStills = attachedStills(session, videosWithStills, screened, stillStems)
+        val attachedStills = attachedStills(session, videos, screened, stillStems)
+        val clipsByStem = if (showLivePhotoClips) videos.mapNotNull { video ->
+            if (video.type != BaseItemKind.VIDEO) return@mapNotNull null
+            val runtime = screened[video.id]?.runtimeMs ?: return@mapNotNull null
+            val stem = livePhotoClipStem(video.path, runtime) ?: return@mapNotNull null
+            if (stem in stillStems) stem to LivePhotoClip(video.id, runtime) else null
+        }.toMap() else emptyMap()
         return items.mapNotNull { dto ->
             when {
                 dto.isVideo -> screened[dto.id]?.let {
-                    if (!showLivePhotoClips && dto.type == BaseItemKind.VIDEO &&
-                        isLivePhotoClip(dto.path, it.runtimeMs, stillStems)
-                    ) {
+                    if (dto.type == BaseItemKind.VIDEO && isLivePhotoClip(dto.path, it.runtimeMs, stillStems)) {
                         return@let null
                     }
                     val still = attachedStills[dto.id]
                     val canDelete = dto.canDelete == true
-                    if (!showLivePhotoClips && still != null) {
+                    if (still != null) {
                         val photo = mapper.photo(dto, still)
                         if (photo != null) {
                             // Jellyfin's item deletion removes the MOV and its matching local JPEG together.
@@ -291,13 +297,19 @@ class FolderRepository @Inject constructor(
                                 date = dto.taken,
                                 canDelete = canDelete,
                                 attachedImageDetails = still.photoDetails(dto.taken, photo.location),
+                                liveClip = it.runtimeMs?.takeIf { showLivePhotoClips }?.let { runtime ->
+                                    LivePhotoClip(dto.id, runtime)
+                                },
                             )
                         }
                     }
-                    FolderMedia.Video(it, dto.taken, dto.dateCreated, canDelete, dto.previewSource, isLivePhoto = still != null)
+                    FolderMedia.Video(it, dto.taken, dto.dateCreated, canDelete, dto.previewSource)
                 }
 
-                dto.isPhoto -> photos[dto.id]?.let { FolderMedia.Photo(it, dto.taken, dto.canDelete == true) }
+                dto.isPhoto -> photos[dto.id]?.let {
+                    val clip = livePhotoStillStem(dto.path)?.let(clipsByStem::get)
+                    FolderMedia.Photo(it, dto.taken, dto.canDelete == true, liveClip = clip)
+                }
 
                 else -> null
             }

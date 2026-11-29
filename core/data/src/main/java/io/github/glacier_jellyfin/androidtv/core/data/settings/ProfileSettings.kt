@@ -73,16 +73,21 @@ data class FolderSettings(
     val descending: Boolean = false,
     /** How long a slideshow shows each photo; videos play to their end. */
     val slideSeconds: Int = 5,
-    /** Show exported Live Photo clips alongside their still images. */
+    /** Play the clip once when viewing a Live Photo full-screen. */
     val showLivePhotoClips: Boolean = true,
+    val livePhotoSound: Boolean = false,
+    val livePhotoDelaySeconds: Int = DefaultLivePhotoDelaySeconds,
     /** The shape of video and photo cards (Settings › Appearance); previews show the whole picture anyway. */
     val aspect: FolderAspect = FolderAspect.Wide,
     /** Fills the black bars around photos and portrait videos with a blurred, dimmed copy of the picture. */
     val blurredBackground: Boolean = false,
 ) {
     companion object {
+        const val DefaultLivePhotoDelaySeconds = 1
+
         /** The times Settings offers. */
         val SlideSeconds = listOf(3, 5, 8, 12, 20)
+        val LivePhotoDelaySeconds = listOf(0, 1, 2, 3, 5, 8, 10)
     }
 }
 

@@ -1,12 +1,16 @@
 package io.github.glacier_jellyfin.androidtv.library
 
+import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderContent
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaItem
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaPhoto
+import io.github.glacier_jellyfin.androidtv.core.data.media.PhotoDetails
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaOptionsTest {
@@ -69,6 +73,34 @@ class MediaOptionsTest {
             listOf(MediaAction.PlayInPlayer, MediaAction.Slideshow, MediaAction.Details),
             mediaActions(video(canDelete = false)),
         )
+    }
+
+    @Test
+    fun bothLivePhotoViewsOfferTheSameDeleteActionAndConfirmation() {
+        val clip = video(canDelete = true).copy(isLivePhoto = true)
+        val still = photo(canDelete = true, id = clip.id).copy(
+            attachedImageDetails = PhotoDetails(path = "/photos/live.jpg"),
+        )
+
+        assertEquals(clip.id, still.id)
+        for (item in listOf(still, clip)) {
+            assertTrue(MediaAction.Delete in mediaActions(item))
+            assertTrue(MediaAction.Delete in mediaActions(item, inViewer = true))
+            assertEquals(R.string.live_photo_delete, deleteMenuLabel(item))
+            assertEquals(R.string.live_photo_delete_title, deleteConfirmationTitle(item))
+        }
+        assertFalse(MediaAction.Delete in mediaActions(still.copy(canDelete = false)))
+        assertFalse(MediaAction.Delete in mediaActions(clip.copy(canDelete = false)))
+    }
+
+    @Test
+    fun regularMediaKeepsItsOwnConfirmation() {
+        val photo = photo(canDelete = true)
+        val video = video(canDelete = true)
+        assertEquals(R.string.photo_delete, deleteMenuLabel(photo))
+        assertEquals(R.string.photo_delete, deleteMenuLabel(video))
+        assertEquals(R.string.photo_delete_title, deleteConfirmationTitle(photo))
+        assertEquals(R.string.video_delete_title, deleteConfirmationTitle(video))
     }
 
     @Test

@@ -129,7 +129,6 @@ import io.github.glacier_jellyfin.androidtv.navigation.TopNav
 import io.github.glacier_jellyfin.androidtv.parental.showsLock
 import io.github.glacier_jellyfin.androidtv.ui.Artwork
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
-import io.github.glacier_jellyfin.androidtv.ui.ConfirmDeleteDialog
 import io.github.glacier_jellyfin.androidtv.ui.ContinueCard
 import io.github.glacier_jellyfin.androidtv.ui.FilterChip
 import io.github.glacier_jellyfin.androidtv.ui.HoldOkMark
@@ -400,12 +399,9 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
 @Composable
 private fun MediaOptionsHost(options: MediaOptions, viewModel: FolderViewModel) {
     val item = options.item
-    val video = item is FolderMedia.Video
     if (options.confirmDelete) {
-        ConfirmDeleteDialog(
-            title = stringResource(if (video) R.string.video_delete_title else R.string.photo_delete_title),
-            body = stringResource(R.string.photo_delete_body, item.name),
-            confirmLabel = stringResource(R.string.photo_delete),
+        MediaDeleteDialog(
+            item = item,
             onConfirm = viewModel::deleteOptionsItem,
             onDismiss = viewModel::closeOptions,
         )
@@ -866,9 +862,10 @@ private fun Backdrop(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (shown) {
                     is FolderMedia.Photo -> {
-                        if (inFront && blurredBackground) BlurredImageBackdrop(shown.photo.fullUrl)
+                        val model = rememberPhotoImageModel(shown.photo, shown.photo.fullUrl)
+                        if (inFront && blurredBackground) BlurredImageBackdrop(model)
                         AsyncImage(
-                            model = shown.photo.fullUrl,
+                            model = model,
                             contentDescription = shown.name,
                             contentScale = scale,
                             modifier = Modifier.fillMaxSize(),
@@ -1154,7 +1151,7 @@ private fun PhotoCard(
                 .focusFrame(focused, shape)
                 .clip(shape),
         ) {
-            Artwork(photo.photo.thumbUrl, Modifier.fillMaxSize())
+            Artwork(rememberPhotoImageModel(photo.photo), Modifier.fillMaxSize())
             HoldOkMark(
                 focused,
                 accent.main,
@@ -1184,7 +1181,7 @@ private fun GalleryTile(
     val shape = RoundedCornerShape(GlacierShapes.RadiusSm)
     val imageModel = when (media) {
         is FolderMedia.Video -> rememberVideoThumbnailModel(media)
-        is FolderMedia.Photo -> media.photo.thumbUrl
+        is FolderMedia.Photo -> rememberPhotoImageModel(media.photo)
     }
     GlacierCard(onClick = onClick, modifier = modifier.width(STRIP_WIDTH.dp), onLongClick = onLongClick) { focused ->
         Box(

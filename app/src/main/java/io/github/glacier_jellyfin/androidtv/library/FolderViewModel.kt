@@ -212,7 +212,7 @@ class FolderViewModel @Inject constructor(
         infoJob?.cancel()
         _state.update { it.copy(options = null, info = PhotoInfoState(item)) }
         infoJob = viewModelScope.launch {
-            val details = runSuspendCatching { repository.photoDetails(item.id) }
+            val details = runSuspendCatching { repository.photoDetails(item) }
                 .onFailure { Log.w(TAG, "Loading the card's details failed", it) }
                 .getOrNull()
             updateInfo(item.id) { it.copy(details = details, failed = details == null) }
@@ -247,7 +247,7 @@ class FolderViewModel @Inject constructor(
      */
     fun deleteOptionsItem() {
         val state = _state.value
-        val item = state.options?.item?.takeIf { it.canDelete } ?: return
+        val item = state.options?.takeIf { it.confirmDelete && it.item.canDelete }?.item ?: return
         val before = state.content ?: return
         val after = before.withoutMedia(item.id)
         val next = focusAfterReload(item.id.toString(), cardIds(before), cardIds(after))

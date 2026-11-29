@@ -253,6 +253,9 @@
     <string name="video_delete_desc">Löscht dieses Video vom Server, für alle. Du wirst vorher gefragt.</string>
     <string name="photo_delete_title">Dieses Foto löschen?</string>
     <string name="video_delete_title">Dieses Video löschen?</string>
+    <string name="live_photo_delete">Live-Foto löschen</string>
+    <string name="live_photo_delete_desc">Löscht dieses Live-Foto vom Server, für alle. Du wirst vorher gefragt.</string>
+    <string name="live_photo_delete_title">Dieses Live-Foto löschen?</string>
     <string name="photo_delete_body">„%1$s“ wird vom Server entfernt, für alle. Das lässt sich nicht rückgängig machen.</string>
     <string name="photo_deleted">„%1$s“ gelöscht</string>
     <string name="photo_delete_failed">Löschen nicht möglich</string>

@@ -1,5 +1,6 @@
 package io.github.glacier_jellyfin.androidtv.library
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,9 @@ import coil3.request.transformations
 import coil3.size.Size
 import coil3.transform.Transformation
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
+import io.github.glacier_jellyfin.androidtv.core.data.media.MediaPhoto
 import io.github.glacier_jellyfin.androidtv.core.data.media.VideoFrames
+import io.github.glacier_jellyfin.androidtv.core.data.playback.SourceVideo
 import io.github.glacier_jellyfin.androidtv.core.player.VideoRotation
 import io.github.glacier_jellyfin.androidtv.rotateBy
 
@@ -41,20 +44,38 @@ internal fun VideoPreview(
 
 @Composable
 internal fun rememberVideoThumbnailModel(video: FolderMedia.Video, url: String? = video.item.thumbUrl): Any? {
+    val picture = url ?: return null
+    return rememberStillImageModel(picture, video.previewSource.takeUnless { VideoFrames.isFrame(picture) })
+}
+
+@Composable
+internal fun rememberPhotoImageModel(photo: MediaPhoto, url: String = photo.thumbUrl): Any =
+    rememberStillImageModel(url, photo.livePhotoVideo)
+
+@Composable
+private fun rememberStillImageModel(url: String, source: SourceVideo?): Any {
     val context = LocalContext.current
-    val source = video.previewSource.takeUnless { VideoFrames.isFrame(url) }
     return remember(context, url, source) {
-        // Jellyfin reports FFmpeg's counterclockwise display angle. Android's bitmap matrix uses clockwise degrees.
-        val clockwise = VideoRotation.normalized(-(source?.rotation ?: 0))
-        if (url != null && source != null && clockwise % HALF_TURN != 0) {
-            ImageRequest.Builder(context)
-                .data(url)
-                .transformations(VideoPreviewRotation(source.width ?: 0, source.height ?: 0, clockwise))
-                .build()
-        } else {
-            url
+        if (source.stillClockwiseTurn() == 0) url else stillImageRequest(context, url, source).build()
+    }
+}
+
+internal fun MediaPhoto.imageRequest(context: Context, url: String): ImageRequest.Builder =
+    stillImageRequest(context, url, livePhotoVideo)
+
+private fun stillImageRequest(context: Context, url: String, source: SourceVideo?): ImageRequest.Builder =
+    ImageRequest.Builder(context).data(url).apply {
+        val turn = source.stillClockwiseTurn()
+        if (turn != 0 && source != null) {
+            transformations(VideoPreviewRotation(source.width ?: 0, source.height ?: 0, turn))
         }
     }
+
+/** Jellyfin reports FFmpeg's counterclockwise angle. Android's bitmap matrix uses clockwise degrees. */
+internal fun SourceVideo?.stillClockwiseTurn(): Int {
+    if (this == null || (width ?: 0) <= 0 || (height ?: 0) <= 0 || width == height) return 0
+    val turn = VideoRotation.normalized(-(rotation ?: 0))
+    return if (turn % HALF_TURN == 0) 0 else turn
 }
 
 private class VideoPreviewRotation(

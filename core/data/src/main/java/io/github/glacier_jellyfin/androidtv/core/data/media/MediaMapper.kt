@@ -7,6 +7,7 @@ import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ImageInfo
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -281,25 +282,31 @@ internal class MediaMapper(private val api: ApiClient) {
     }
 
     /** A photo of a home video library; null without an image to show. */
-    fun photo(dto: BaseItemDto): MediaPhoto? {
-        val tag = dto.imageTags?.get(ImageType.PRIMARY) ?: return null
+    fun photo(dto: BaseItemDto, attachedImage: ImageInfo? = null): MediaPhoto? {
+        val tag = attachedImage?.imageTag?.takeIf(String::isNotBlank)
+            ?: dto.imageTags?.get(ImageType.PRIMARY) ?: return null
+        val aspectRatio = if (attachedImage == null) {
+            photoAspectRatio(dto)
+        } else {
+            imageAspectRatio(attachedImage.width, attachedImage.height)
+                ?: dto.primaryImageAspectRatio?.toFloat()?.takeIf { it > 0f }
+        }
         return MediaPhoto(
             id = dto.id,
             name = dto.name.orEmpty(),
             thumbUrl = image(dto.id, ImageType.PRIMARY, tag, ImageWidth.THUMB),
             fullUrl = image(dto.id, ImageType.PRIMARY, tag, ImageWidth.BACKDROP),
-            blurHash = dto.imageBlurHashes?.get(ImageType.PRIMARY)?.get(tag),
-            aspectRatio = photoAspectRatio(dto),
+            blurHash = attachedImage?.blurHash ?: dto.imageBlurHashes?.get(ImageType.PRIMARY)?.get(tag),
+            aspectRatio = aspectRatio,
             location = dto.photoLocation,
         )
     }
 
-    private fun photoAspectRatio(dto: BaseItemDto): Float? {
-        val width = dto.width ?: 0
-        val height = dto.height ?: 0
-        if (width > 0 && height > 0) return width.toFloat() / height
-        return dto.primaryImageAspectRatio?.toFloat()?.takeIf { it > 0f }
-    }
+    private fun photoAspectRatio(dto: BaseItemDto): Float? = imageAspectRatio(dto.width, dto.height)
+        ?: dto.primaryImageAspectRatio?.toFloat()?.takeIf { it > 0f }
+
+    private fun imageAspectRatio(width: Int?, height: Int?): Float? =
+        if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
 
     private fun image(
         id: UUID,

@@ -119,6 +119,7 @@ class PhotoViewModel @Inject constructor(
     val info: StateFlow<PhotoInfoState?> = _info.asStateFlow()
     private val detailedLocation = MutableStateFlow<Pair<UUID, PhotoLocation>?>(null)
     private var infoJob: Job? = null
+    private var deleteJob: Job? = null
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -229,7 +230,7 @@ class PhotoViewModel @Inject constructor(
             }
 
             PhotoMenu.ConfirmDelete -> {
-                if (current?.canDelete != true) return
+                if (current?.canDelete != true || deleteJob?.isActive == true) return
                 pausePlayback()
             }
 
@@ -244,23 +245,30 @@ class PhotoViewModel @Inject constructor(
      */
     fun deleteCurrent() {
         val state = _state.value
+        if (state.menu != PhotoMenu.ConfirmDelete || deleteJob?.isActive == true) return
         val item = state.current?.takeIf { it.canDelete } ?: return
         val at = state.index
         val rest = Browse(state.media, state.index).without(at)
+        val wasLast = rest.items.isEmpty()
         if (item is FolderMedia.Video) inline.release()
         _state.update {
-            it.copy(menu = null, media = rest.items, index = rest.index, closed = rest.items.isEmpty())
+            it.copy(menu = null, media = rest.items, index = rest.index)
         }
         showCurrent()
-        viewModelScope.launch {
+        deleteJob = viewModelScope.launch {
             runSuspendCatching { repository.delete(item.id) }
-                .onSuccess { _events.send(UiEvent.Toast(R.string.photo_deleted, listOf(item.name))) }
+                .onSuccess {
+                    _events.send(UiEvent.Toast(R.string.photo_deleted, listOf(item.name)))
+                    // Returning to the folder clears this view model and cancels its requests.
+                    if (wasLast) _state.update { it.copy(closed = true) }
+                }
                 .onFailure { error ->
                     Log.w(TAG, "Deleting ${item.id} failed", error)
                     _state.update {
                         val back = Browse(it.media, it.index).with(item, at)
                         it.copy(media = back.items, index = back.index)
                     }
+                    if (wasLast) showCurrent()
                     _events.send(UiEvent.Toast(R.string.photo_delete_failed))
                 }
         }
@@ -273,7 +281,7 @@ class PhotoViewModel @Inject constructor(
         _info.value = PhotoInfoState(item)
         infoJob?.cancel()
         infoJob = viewModelScope.launch {
-            runSuspendCatching { repository.photoDetails(item.id) }
+            runSuspendCatching { repository.photoDetails(item) }
                 .onSuccess { details ->
                     if (item is FolderMedia.Photo) detailedLocation.value = item.id to details.location
                     _info.update { it?.copy(details = details) }

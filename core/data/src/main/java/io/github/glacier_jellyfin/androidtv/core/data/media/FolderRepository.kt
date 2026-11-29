@@ -1,5 +1,6 @@
 package io.github.glacier_jellyfin.androidtv.core.data.media
 
+import android.util.LruCache
 import io.github.glacier_jellyfin.androidtv.core.data.Session
 import io.github.glacier_jellyfin.androidtv.core.data.SessionManager
 import io.github.glacier_jellyfin.androidtv.core.data.playback.SourceVideo
@@ -16,13 +17,19 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ImageInfo
+import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -56,6 +63,8 @@ data class MediaPhoto(
     val blurHash: String? = null,
     val aspectRatio: Float? = null,
     val location: PhotoLocation = PhotoLocation(),
+    /** The associated MOV's stored dimensions and display turn, when Jellyfin only indexed the MOV. */
+    val livePhotoVideo: SourceVideo? = null,
 )
 
 /** A video or photo of a folder, with the time it was taken, else the file's date. */
@@ -65,6 +74,9 @@ sealed interface FolderMedia : FolderEntry {
     /** The server lets this user delete it; only known where the viewer's list was loaded, else false. */
     val canDelete: Boolean
 
+    /** A short MOV whose own primary image is the matching JPEG. Both views of it share the video id. */
+    val isLivePhoto: Boolean
+
     /** [added]: when it came to the library. [previewSource]: a home video's dimensions and rotation for its still. */
     data class Video(
         val item: MediaItem,
@@ -72,6 +84,7 @@ sealed interface FolderMedia : FolderEntry {
         val added: LocalDateTime? = null,
         override val canDelete: Boolean = false,
         val previewSource: SourceVideo? = null,
+        override val isLivePhoto: Boolean = false,
     ) : FolderMedia {
         override val id: UUID get() = item.id
         override val name: String get() = item.title
@@ -81,9 +94,11 @@ sealed interface FolderMedia : FolderEntry {
         val photo: MediaPhoto,
         override val date: LocalDateTime?,
         override val canDelete: Boolean = false,
+        internal val attachedImageDetails: PhotoDetails? = null,
     ) : FolderMedia {
         override val id: UUID get() = photo.id
         override val name: String get() = photo.name
+        override val isLivePhoto: Boolean get() = attachedImageDetails != null
     }
 }
 
@@ -115,6 +130,11 @@ class FolderRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val recordingFolders: RecordingFolders,
 ) {
+    private data class ImageKey(val server: String, val user: UUID, val item: UUID, val tag: String)
+
+    private val primaryImages = LruCache<ImageKey, ImageInfo>(512)
+    private val imageRequests = Semaphore(6)
+
     /**
      * The folder [folderId]. Without one, the top: the libraries of [type] as folders,
      * or the content of the only one right away. [withDelete] also asks whether this user may delete each
@@ -140,7 +160,7 @@ class FolderRepository @Inject constructor(
                 all.single().id
             }
             val showLivePhotoClips = settings.settings.value.folders.showLivePhotoClips
-            val items = children(session, parent, withDelete, withPath = !showLivePhotoClips)
+            val items = children(session, parent, withDelete, withPath = withDelete || !showLivePhotoClips)
             FolderContent(
                 id = parent,
                 folders = items.filter { it.isFolder == true }.map { MediaFolder(it.id, it.name.orEmpty(), it.taken) },
@@ -154,7 +174,7 @@ class FolderRepository @Inject constructor(
     suspend fun media(folderId: UUID): List<FolderMedia> = withContext(Dispatchers.IO) {
         val session = checkNotNull(sessions.session.value) { "No profile is signed in" }
         val folders = settings.settings.value.folders
-        val items = children(session, folderId, withDelete = true, withPath = !folders.showLivePhotoClips)
+        val items = children(session, folderId, withDelete = true, withPath = true)
         media(session, items, folders.showLivePhotoClips).sortedFor(folders)
     }
 
@@ -166,16 +186,20 @@ class FolderRepository @Inject constructor(
     }
 
     /**
-     * The file and camera details of the photo or video [id], fetched when the viewer's details open. A photo has no
+     * The file and camera details of the photo or video [item], fetched when the viewer's details open. A photo has no
      * media source, so its file size comes from the download's Content-Length when the server does not give it.
      */
-    suspend fun photoDetails(id: UUID): PhotoDetails = withContext(Dispatchers.IO) {
-        val session = checkNotNull(sessions.session.value) { "No profile is signed in" }
-        val details = photoDetails(session.api.libraryApi.getItem(itemId = id, userId = session.userId).content)
-        if (details.sizeBytes != null) {
-            details
-        } else {
-            details.copy(sizeBytes = downloadSize(session.api.libraryApi.getDownloadUrl(id), session.authorization()))
+    suspend fun photoDetails(item: FolderMedia): PhotoDetails {
+        (item as? FolderMedia.Photo)?.attachedImageDetails?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val session = checkNotNull(sessions.session.value) { "No profile is signed in" }
+            val id = item.id
+            val details = photoDetails(session.api.libraryApi.getItem(itemId = id, userId = session.userId).content)
+            if (details.sizeBytes != null) {
+                details
+            } else {
+                details.copy(sizeBytes = downloadSize(session.api.libraryApi.getDownloadUrl(id), session.authorization()))
+            }
         }
     }
 
@@ -242,20 +266,35 @@ class FolderRepository @Inject constructor(
         val mapper = MediaMapper(session.api)
         val photos = items.asSequence().filter { it.isPhoto }
             .mapNotNull { dto -> mapper.photo(dto)?.let { dto.id to it } }.toMap()
-        val stillStems = if (showLivePhotoClips) {
-            emptySet()
-        } else {
-            livePhotoStems(items.asSequence().filter { it.id in photos }.map { it.path })
-        }
+        val stillStems = livePhotoStems(items.asSequence().filter { it.id in photos }.map { it.path })
         val videos = items.filter { it.isVideo }
         val screened = ageFilter.screen(videos.map(mapper::item)).associateBy { it.id }
+        // Even with clips visible, identify pairs for the users who can delete them.
+        val videosWithStills = if (showLivePhotoClips) videos.filter { it.canDelete == true } else videos
+        val attachedStills = attachedStills(session, videosWithStills, screened, stillStems)
         return items.mapNotNull { dto ->
             when {
                 dto.isVideo -> screened[dto.id]?.let {
-                    if (dto.type == BaseItemKind.VIDEO && isLivePhotoClip(dto.path, it.runtimeMs, stillStems)) {
+                    if (!showLivePhotoClips && dto.type == BaseItemKind.VIDEO &&
+                        isLivePhotoClip(dto.path, it.runtimeMs, stillStems)
+                    ) {
                         return@let null
                     }
-                    FolderMedia.Video(it, dto.taken, dto.dateCreated, dto.canDelete == true, dto.previewSource)
+                    val still = attachedStills[dto.id]
+                    val canDelete = dto.canDelete == true
+                    if (!showLivePhotoClips && still != null) {
+                        val photo = mapper.photo(dto, still)
+                        if (photo != null) {
+                            // Jellyfin's item deletion removes the MOV and its matching local JPEG together.
+                            return@let FolderMedia.Photo(
+                                photo = photo.copy(livePhotoVideo = dto.previewSource),
+                                date = dto.taken,
+                                canDelete = canDelete,
+                                attachedImageDetails = still.photoDetails(dto.taken, photo.location),
+                            )
+                        }
+                    }
+                    FolderMedia.Video(it, dto.taken, dto.dateCreated, canDelete, dto.previewSource, isLivePhoto = still != null)
                 }
 
                 dto.isPhoto -> photos[dto.id]?.let { FolderMedia.Photo(it, dto.taken, dto.canDelete == true) }
@@ -263,6 +302,31 @@ class FolderRepository @Inject constructor(
                 else -> null
             }
         }
+    }
+
+    private suspend fun attachedStills(
+        session: Session,
+        videos: List<BaseItemDto>,
+        screened: Map<UUID, MediaItem>,
+        stillStems: Set<String>,
+    ): Map<UUID, ImageInfo> = coroutineScope {
+        videos.mapNotNull { video ->
+            if (video.type != BaseItemKind.VIDEO) return@mapNotNull null
+            val stem = livePhotoClipStem(video.path, screened[video.id]?.runtimeMs) ?: return@mapNotNull null
+            if (stem in stillStems) return@mapNotNull null
+            val tag = video.imageTags?.get(ImageType.PRIMARY)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val key = ImageKey(session.server.id, session.userId, video.id, tag)
+            async {
+                val primary = primaryImages.get(key) ?: imageRequests.withPermit {
+                    primaryImages.get(key) ?: runSuspendCatching {
+                        session.api.imageApi.getItemImageInfos(video.id).content.firstOrNull {
+                            it.imageType == ImageType.PRIMARY
+                        }
+                    }.getOrNull()?.also { primaryImages.put(key, it) }
+                }
+                primary?.takeIf { it.isAttachedLivePhotoStill(stem) }?.let { video.id to it }
+            }
+        }.awaitAll().filterNotNull().toMap()
     }
 
     private suspend fun libraries(session: Session, type: CollectionType): List<BaseItemDto> {

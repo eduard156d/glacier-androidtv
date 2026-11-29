@@ -1,5 +1,6 @@
 package io.github.glacier_jellyfin.androidtv.library
 
+import android.content.Context
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -107,7 +108,6 @@ import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.player.ControlButton
 import io.github.glacier_jellyfin.androidtv.ui.BlurHashCache
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
-import io.github.glacier_jellyfin.androidtv.ui.ConfirmDeleteDialog
 import io.github.glacier_jellyfin.androidtv.ui.PageEdge
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.blurHashComponents
@@ -218,9 +218,9 @@ fun PhotoScreen(
             (1..PRELOAD_BEHIND).map { state.index - step * it }
         indices.mapNotNull { state.media.getOrNull(it) as? FolderMedia.Photo }.forEach {
             val photo = it.photo
-            loader.enqueue(ImageRequest.Builder(context).data(photo.fullUrl).size(Size.ORIGINAL).build())
+            loader.enqueue(photo.fullImageRequest(context))
             if (!photo.hasPlaceholder()) {
-                loader.enqueue(ImageRequest.Builder(context).data(photo.thumbUrl).build())
+                loader.enqueue(photo.imageRequest(context, photo.thumbUrl).build())
             } else {
                 withContext(Dispatchers.Default) { photo.placeholder() }
             }
@@ -325,10 +325,12 @@ fun PhotoScreen(
         // Photos keep a backdrop behind their transitions. Videos draw theirs with the still and then with each frame.
         if (blurred) {
             Crossfade(
-                targetState = (current as? FolderMedia.Photo)?.photo?.fullUrl,
+                targetState = (current as? FolderMedia.Photo)?.photo,
                 animationSpec = tween(if (reduceMotion) FADE_MS else BROWSE_MS),
                 label = "backdrop",
-            ) { url -> if (url != null) BlurredImageBackdrop(url) }
+            ) { photo ->
+                if (photo != null) BlurredImageBackdrop(rememberFullPhotoModel(photo))
+            }
         }
         when {
             state.loading && current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -628,14 +630,11 @@ private fun PhotoMenuHost(
     menu: PhotoMenu?,
     viewModel: PhotoViewModel,
 ) {
-    val video = item is FolderMedia.Video
     when (menu) {
         null -> Unit
 
-        PhotoMenu.ConfirmDelete -> ConfirmDeleteDialog(
-            title = stringResource(if (video) R.string.video_delete_title else R.string.photo_delete_title),
-            body = stringResource(R.string.photo_delete_body, item.name),
-            confirmLabel = stringResource(R.string.photo_delete),
+        PhotoMenu.ConfirmDelete -> MediaDeleteDialog(
+            item = item,
             onConfirm = viewModel::deleteCurrent,
             onDismiss = { viewModel.showMenu(null) },
         )
@@ -677,8 +676,23 @@ private fun PhotoMenuHost(
 
 /** Whether the photo has a BlurHash that decodes and a shape to draw it in; otherwise its thumbnail stands in. */
 private fun MediaPhoto.hasPlaceholder(): Boolean {
+    // The oriented thumbnail can use the decoded image's shape. The server's BlurHash may still be sideways.
+    if (livePhotoVideo.stillClockwiseTurn() != 0) return false
     val hash = blurHash ?: return false
     return aspectRatio != null && blurHashComponents(hash) != null
+}
+
+private fun MediaPhoto.fullImageRequest(context: Context): ImageRequest = imageRequest(context, fullUrl)
+    .size(Size.ORIGINAL)
+    .memoryCacheKey(fullUrl)
+    .build()
+
+@Composable
+private fun rememberFullPhotoModel(photo: MediaPhoto): Any {
+    val context = LocalContext.current
+    return remember(context, photo) {
+        if (photo.livePhotoVideo.stillClockwiseTurn() == 0) photo.fullUrl else photo.fullImageRequest(context)
+    }
 }
 
 private fun MediaPhoto.placeholderSize(): Pair<Int, Int> = blurHashSize(aspectRatio ?: 1f)
@@ -804,16 +818,24 @@ private fun PhotoImage(
     onFailed: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    // Preloaded photos sit in the memory cache under their URL.
-    val cached = remember(photo.id) {
-        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(photo.fullUrl)) != null
+    val fullModel = rememberFullPhotoModel(photo)
+    val fullKey = MemoryCache.Key(photo.fullUrl, (fullModel as? ImageRequest)?.memoryCacheKeyExtras.orEmpty())
+    val thumbModel = remember(context, photo) {
+        photo.imageRequest(context, photo.thumbUrl)
+            .size(BLUR_PX, BLUR_PX)
+            .memoryCacheKey("blur:${photo.thumbUrl}")
+            .build()
+    }
+    val thumbKey = MemoryCache.Key("blur:${photo.thumbUrl}", thumbModel.memoryCacheKeyExtras)
+    val cached = remember(fullKey) {
+        SingletonImageLoader.get(context).memoryCache?.get(fullKey) != null
     }
     var loaded by remember(photo.id) { mutableStateOf(false) }
     var assumedCached by remember(photo.id) { mutableStateOf(cached) }
     var thumbnail by remember(photo.id) { mutableStateOf(false) }
     // The placeholder is decoded off the main thread; a neighbour decoded ahead is in the cache already.
     val hasPlaceholder = photo.hasPlaceholder()
-    var placeholder by remember(photo.id) { mutableStateOf(photo.cachedPlaceholder()) }
+    var placeholder by remember(photo.id) { mutableStateOf(if (hasPlaceholder) photo.cachedPlaceholder() else null) }
     LaunchedEffect(photo.id) {
         if (hasPlaceholder && placeholder == null) {
             placeholder = withContext(Dispatchers.Default) { photo.placeholder() }
@@ -832,9 +854,9 @@ private fun PhotoImage(
     val scope = rememberCoroutineScope()
 
     /** Removes a failed URL from the disk cache and the memory cache [memoryKey]. */
-    fun dropCached(url: String, memoryKey: String) {
+    fun dropCached(url: String, memoryKey: MemoryCache.Key) {
         val loader = SingletonImageLoader.get(context)
-        loader.memoryCache?.remove(MemoryCache.Key(memoryKey))
+        loader.memoryCache?.remove(memoryKey)
         scope.launch(Dispatchers.IO) { loader.diskCache?.remove(url) }
     }
     val sharp = loaded || assumedCached
@@ -858,7 +880,7 @@ private fun PhotoImage(
                 if (!hasPlaceholder) {
                     if (!thumbnail && previous != null && previous.id != photo.id) {
                         AsyncImage(
-                            model = previous.fullUrl,
+                            model = rememberFullPhotoModel(previous),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             alpha = DIMMED_ALPHA,
@@ -866,15 +888,11 @@ private fun PhotoImage(
                         )
                     }
                     AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(photo.thumbUrl)
-                            .size(BLUR_PX, BLUR_PX)
-                            .memoryCacheKey("blur:${photo.thumbUrl}")
-                            .build(),
+                        model = thumbModel,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         onSuccess = { thumbnail = true },
-                        onError = { dropCached(photo.thumbUrl, "blur:${photo.thumbUrl}") },
+                        onError = { dropCached(photo.thumbUrl, thumbKey) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -893,7 +911,7 @@ private fun PhotoImage(
             }
             if (!sharp) SpinningDiamond(LOADER_SIZE)
             AsyncImage(
-                model = photo.fullUrl,
+                model = fullModel,
                 contentDescription = photo.name,
                 contentScale = ContentScale.Fit,
                 onSuccess = {
@@ -903,7 +921,7 @@ private fun PhotoImage(
                 onError = { error ->
                     // A broken entry (an aborted transfer) must not poison the photo: the retry goes to the network.
                     Log.w(TAG, "Loading the photo ${photo.id} failed", error.result.throwable)
-                    dropCached(photo.fullUrl, photo.fullUrl)
+                    dropCached(photo.fullUrl, fullKey)
                     failed = true
                 },
                 modifier = Modifier.fillMaxSize().alpha(alpha),

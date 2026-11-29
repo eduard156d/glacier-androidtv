@@ -9,6 +9,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ImageInfo
 import org.jellyfin.sdk.model.api.ImageOrientation
 import org.jellyfin.sdk.model.api.MediaStreamType
 
@@ -62,6 +63,24 @@ data class PhotoLocation(
     val longitude: Double? = null,
 ) {
     val name: String? get() = names.joinToString(" · ").takeIf(String::isNotBlank)
+}
+
+/** Details Jellyfin exposes for a still attached to a video, which has no separate photo entry. */
+internal fun ImageInfo.photoDetails(taken: LocalDateTime?, location: PhotoLocation): PhotoDetails {
+    val fileName = path?.substringAfterLast('/')?.substringAfterLast('\\')
+    return PhotoDetails(
+        fileName = fileName,
+        folderName = path?.let(::parentFolderName),
+        format = fileName?.substringAfterLast('.', "")?.lowercase()?.takeIf(String::isNotEmpty),
+        taken = taken,
+        width = width?.takeIf { it > 0 },
+        height = height?.takeIf { it > 0 },
+        sizeBytes = size.takeIf { it > 0 },
+        latitude = location.latitude,
+        longitude = location.longitude,
+        path = path,
+        locationNames = location.names,
+    )
 }
 
 internal val BaseItemDto.photoLocation: PhotoLocation

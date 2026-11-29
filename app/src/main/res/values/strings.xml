@@ -259,6 +259,9 @@
     <string name="video_delete_desc">Deletes this video from the server, for everyone. You will be asked first.</string>
     <string name="photo_delete_title">Delete this photo?</string>
     <string name="video_delete_title">Delete this video?</string>
+    <string name="live_photo_delete">Delete Live Photo</string>
+    <string name="live_photo_delete_desc">Deletes this Live Photo from the server, for everyone. You will be asked first.</string>
+    <string name="live_photo_delete_title">Delete this Live Photo?</string>
     <string name="photo_delete_body">“%1$s” is removed from the server, for everyone. This cannot be undone.</string>
     <string name="photo_deleted">Deleted “%1$s”</string>
     <string name="photo_delete_failed">Could not delete</string>

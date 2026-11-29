@@ -139,7 +139,7 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(52.dp)) {
         Artwork(
             when (item) {
-                is FolderMedia.Photo -> item.photo.thumbUrl
+                is FolderMedia.Photo -> rememberPhotoImageModel(item.photo)
                 is FolderMedia.Video -> rememberVideoThumbnailModel(item, item.item.thumbUrl ?: item.item.posterUrl)
             },
             Modifier

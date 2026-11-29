@@ -10,6 +10,7 @@ import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierIcons
 import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionRow
 import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionsPanelScope
+import io.github.glacier_jellyfin.androidtv.ui.ConfirmDeleteDialog
 
 /** The options of [item]'s card; [confirmDelete] is the question before deleting it. */
 data class MediaOptions(
@@ -32,6 +33,26 @@ internal fun mediaActions(item: FolderMedia, inViewer: Boolean = false): List<Me
     if (item.canDelete) add(MediaAction.Delete)
 }
 
+internal fun deleteMenuLabel(item: FolderMedia): Int =
+    if (item.isLivePhoto) R.string.live_photo_delete else R.string.photo_delete
+
+internal fun deleteConfirmationTitle(item: FolderMedia): Int = when {
+    item.isLivePhoto -> R.string.live_photo_delete_title
+    item is FolderMedia.Video -> R.string.video_delete_title
+    else -> R.string.photo_delete_title
+}
+
+@Composable
+internal fun MediaDeleteDialog(item: FolderMedia, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDeleteDialog(
+        title = stringResource(deleteConfirmationTitle(item)),
+        body = stringResource(R.string.photo_delete_body, item.name),
+        confirmLabel = stringResource(R.string.photo_delete),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
 @Composable
 internal fun OptionsPanelScope.MediaOptionRows(
     item: FolderMedia,
@@ -52,8 +73,12 @@ internal fun OptionsPanelScope.MediaOptionRows(
             MediaAction.Details -> Triple(R.string.photo_hint_details, R.string.photo_details_desc, GlacierIcons.Info)
 
             MediaAction.Delete -> Triple(
-                R.string.photo_delete,
-                if (item is FolderMedia.Video) R.string.video_delete_desc else R.string.photo_delete_desc,
+                deleteMenuLabel(item),
+                when {
+                    item.isLivePhoto -> R.string.live_photo_delete_desc
+                    item is FolderMedia.Video -> R.string.video_delete_desc
+                    else -> R.string.photo_delete_desc
+                },
                 GlacierIcons.Trash,
             )
         }

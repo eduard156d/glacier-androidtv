@@ -39,13 +39,19 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.glacier_jellyfin.androidtv.activity.ActivityWatchers
+import io.github.glacier_jellyfin.androidtv.activity.LocalWatchers
 import io.github.glacier_jellyfin.androidtv.channels.HomeLaunch
 import io.github.glacier_jellyfin.androidtv.channels.HomeLaunches
 import io.github.glacier_jellyfin.androidtv.core.data.AccountRepository
 import io.github.glacier_jellyfin.androidtv.core.data.ParentalControl
 import io.github.glacier_jellyfin.androidtv.core.data.SessionManager
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoDataDebug
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoDataManager
+import io.github.glacier_jellyfin.androidtv.core.data.media.ActivityRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.HomeRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.LibraryKind
+import io.github.glacier_jellyfin.androidtv.core.data.media.Watchers
 import io.github.glacier_jellyfin.androidtv.core.data.settings.AppearanceSettings
 import io.github.glacier_jellyfin.androidtv.core.data.settings.NavigationSettings
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SettingsRepository
@@ -76,6 +82,7 @@ import io.github.glacier_jellyfin.androidtv.music.NowPlayingSaver
 import io.github.glacier_jellyfin.androidtv.music.SAVER_IDLE_MS
 import io.github.glacier_jellyfin.androidtv.navigation.GlacierNavHost
 import io.github.glacier_jellyfin.androidtv.navigation.HomeRoute
+import io.github.glacier_jellyfin.androidtv.navigation.LocalActivity
 import io.github.glacier_jellyfin.androidtv.navigation.LocalLibraryKinds
 import io.github.glacier_jellyfin.androidtv.navigation.LocalLiveTv
 import io.github.glacier_jellyfin.androidtv.navigation.LocalNavTargets
@@ -130,7 +137,12 @@ class StartViewModel @Inject constructor(
     private val launches: HomeLaunches,
     private val diagnostics: Diagnostics,
     settingsSync: SettingsSync,
+    activityWatchers: ActivityWatchers,
+    activityRepository: ActivityRepository,
 ) : ViewModel() {
+    /** Who watched what, for the avatars on cards; empty while they are switched off. */
+    val watchers: StateFlow<Watchers> = activityWatchers.cards
+
     /** Where "Fotos & Videos" was left, for the way back into it. */
     fun folderMemory(): FolderMemory = browseMemory.folders()
 
@@ -139,6 +151,9 @@ class StartViewModel @Inject constructor(
 
     /** Whether the server offers Live TV, for every navigation bar. */
     val liveTv: StateFlow<Boolean> = home.liveTv
+
+    /** Whether the activity feed answers, for every navigation bar. */
+    val activityAvailable: StateFlow<Boolean> = activityRepository.available
 
     /** The signed-in profile's look; defaults on the setup and profile screens. */
     val appearance: StateFlow<AppearanceSettings> = settings.settings
@@ -257,6 +272,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var launches: HomeLaunches
 
+    @Inject
+    lateinit var geoData: GeoDataManager
+
+    @Inject
+    lateinit var geoDataDebug: GeoDataDebug
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(UiLocale.wrap(newBase))
     }
@@ -285,7 +306,9 @@ class MainActivity : ComponentActivity() {
             val profileImage by startViewModel.profileImage.collectAsStateWithLifecycle()
             val libraryKinds by startViewModel.libraryKinds.collectAsStateWithLifecycle()
             val liveTv by startViewModel.liveTv.collectAsStateWithLifecycle()
+            val activity by startViewModel.activityAvailable.collectAsStateWithLifecycle()
             val navigation by startViewModel.navigation.collectAsStateWithLifecycle()
+            val watchers by startViewModel.watchers.collectAsStateWithLifecycle()
             val update by startViewModel.updates.state.collectAsStateWithLifecycle()
             GlacierTheme(accent = Accent.valueOf(appearance.accent.name), reduceMotion = appearance.reduceMotion) {
                 val toaster = remember { Toaster() }
@@ -297,7 +320,9 @@ class MainActivity : ComponentActivity() {
                     LocalProfileImage provides profileImage,
                     LocalLibraryKinds provides libraryKinds,
                     LocalLiveTv provides liveTv,
-                    LocalNavTargets provides navTargets(navigation, libraryKinds, liveTv),
+                    LocalActivity provides activity,
+                    LocalWatchers provides watchers,
+                    LocalNavTargets provides navTargets(navigation, libraryKinds, liveTv, activity),
                     LocalUpdatePending provides update.pending,
                     LocalMusicProgress provides startViewModel.music.progress,
                     LocalMusicController provides startViewModel.music,
@@ -421,6 +446,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         HomeLaunch.from(intent)?.let(startViewModel::open)
         // adb shell am start -n <package>/...MainActivity -a io.github.glacier_jellyfin.androidtv.PLAY_TITLE --es item <id> --el startms <ms>
+        // adb shell am start -n <package>/...MainActivity -a io.github.glacier_jellyfin.androidtv.GEODATA_BASE_URL --es url http://10.0.2.2:8765/
+        // An empty url clears it; see GeoDataDebug.
+        if (BuildConfig.DEBUG && intent.action == GEODATA_ACTION) {
+            geoDataDebug.baseUrl = intent.getStringExtra("url")
+            geoData.start()
+        }
         if (BuildConfig.DEBUG && intent.action == PLAY_ACTION) {
             // Ids come with or without dashes, as Jellyfin writes them; a broken one is dropped.
             intent.getStringExtra("item")?.toUUIDOrNull()?.let {
@@ -465,6 +496,7 @@ class MainActivity : ComponentActivity() {
         var processAlive = false
 
         const val PLAY_ACTION = "io.github.glacier_jellyfin.androidtv.PLAY_TITLE"
+        const val GEODATA_ACTION = "io.github.glacier_jellyfin.androidtv.GEODATA_BASE_URL"
     }
 }
 

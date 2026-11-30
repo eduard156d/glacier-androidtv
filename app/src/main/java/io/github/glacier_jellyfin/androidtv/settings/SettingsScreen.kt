@@ -43,6 +43,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -63,8 +64,11 @@ import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.AgeLimit
 import io.github.glacier_jellyfin.androidtv.core.data.Protection
 import io.github.glacier_jellyfin.androidtv.core.data.StartMode
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoFailure
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoPacks
 import io.github.glacier_jellyfin.androidtv.core.data.media.Languages
 import io.github.glacier_jellyfin.androidtv.core.data.media.LibraryKind
+import io.github.glacier_jellyfin.androidtv.core.data.media.mergeActivityPeople
 import io.github.glacier_jellyfin.androidtv.core.data.playback.SegmentAction
 import io.github.glacier_jellyfin.androidtv.core.data.playback.SegmentKind
 import io.github.glacier_jellyfin.androidtv.core.data.playback.UpNextMode
@@ -118,6 +122,7 @@ import io.github.glacier_jellyfin.androidtv.diagnostics.PlaybackCheckActivity
 import io.github.glacier_jellyfin.androidtv.favorites.title
 import io.github.glacier_jellyfin.androidtv.library.libraryTitle
 import io.github.glacier_jellyfin.androidtv.library.navTitle
+import io.github.glacier_jellyfin.androidtv.navigation.LocalActivity
 import io.github.glacier_jellyfin.androidtv.navigation.LocalLibraryKinds
 import io.github.glacier_jellyfin.androidtv.navigation.LocalLiveTv
 import io.github.glacier_jellyfin.androidtv.navigation.NavTarget
@@ -135,6 +140,7 @@ import io.github.glacier_jellyfin.androidtv.update.message
 import io.github.glacier_jellyfin.androidtv.update.openStorePage
 import io.github.glacier_jellyfin.androidtv.update.publishedDate
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -197,6 +203,10 @@ private sealed interface SettingRow {
         val onClick: () -> Unit,
         override val enabled: Boolean = true,
         val focus: FocusRequester? = null,
+        /** 0..1 while a download runs: a bar below the card, like the update's. */
+        val progress: Float? = null,
+        val progressStart: String = "",
+        val progressEnd: String = "",
     ) : SettingRow
 
     /** A home row: switched on and off, and moved up and down after OK on its move button. */
@@ -395,7 +405,10 @@ fun SettingsScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: SettingsVi
             ) {
                 Text(stringResource(R.string.nav_settings), style = GlacierText.display(44), color = GlacierColors.Ice)
                 Spacer(Modifier.height(12.dp))
-                SettingsCategory.entries.forEach { category ->
+                val categories = SettingsCategory.entries.filter {
+                    it != SettingsCategory.Activity || state.activityAvailable
+                }
+                categories.forEach { category ->
                     CategoryPill(
                         label = stringResource(category.label),
                         active = category == state.category,
@@ -608,6 +621,32 @@ fun SettingsScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: SettingsVi
                 onDismiss = { openList = null },
             )
 
+            ListDialog.ActivityPeople -> ActivityPeopleDialog(
+                people = mergeActivityPeople(
+                    state.activityPeople,
+                    state.profile.activity.hiddenUsers,
+                    state.profile.activity.hiddenUserNames,
+                ),
+                hidden = state.profile.activity.hiddenUsers,
+                onToggle = { user ->
+                    val id = user.id.toString()
+                    viewModel.updateActivity { if (id in it.hiddenUsers) it.show(id) else it.hide(id, user.name) }
+                },
+                onDismiss = { openList = null },
+            )
+
+            ListDialog.PlaceNames -> PlaceNamesPicker(
+                title = stringResource(R.string.place_names_title),
+                body = stringResource(R.string.place_names_dialog_body),
+                options = placeNamesOptions(),
+                selected = state.placeLevel,
+                onPick = { level ->
+                    viewModel.setPlaceNames(level)
+                    openList = null
+                },
+                onDismiss = { openList = null },
+            )
+
             null -> Unit
         }
 
@@ -773,6 +812,7 @@ private fun SettingCard(row: SettingRow) {
                     modifier = row.focus?.let { Modifier.focusRequester(it) } ?: Modifier,
                 )
             },
+            below = row.progress?.let { progress -> { UpdateProgress(progress, row.progressStart, row.progressEnd) } },
         )
 
         is SettingRow.Info -> InfoCard(row.label, row.sub, row.value)
@@ -836,6 +876,12 @@ private fun rows(
         listFocus.getValue(ListDialog.LibraryCards),
     ) { onOpenList(ListDialog.LibraryCards) }
 
+    SettingsCategory.Activity -> activityRows(
+        state,
+        viewModel,
+        listFocus.getValue(ListDialog.ActivityPeople),
+    ) { onOpenList(ListDialog.ActivityPeople) }
+
     SettingsCategory.Playback -> playbackRows(state, viewModel)
 
     SettingsCategory.Photos -> photoRows(state, viewModel, listFocus, onOpenList)
@@ -865,6 +911,7 @@ private fun photoRows(
     }
     val cloud = ListDialog.PhotoBigDataCloud
     val custom = ListDialog.PhotoCustom
+    val offline = ListDialog.PlaceNames
     return listOfNotNull(
         SettingGroup(
             stringResource(R.string.settings_group_slideshow),
@@ -955,6 +1002,7 @@ private fun photoRows(
                         listFocus.getValue(cloud),
                     ) { onOpenList(cloud) },
                 ),
+                placeNamesRow(state, listFocus.getValue(offline)) { onOpenList(offline) },
             ),
         ),
     )
@@ -972,7 +1020,7 @@ private fun appearanceRows(
     val appearance = state.profile.appearance
     val navigation = state.profile.navigation
     val kinds = LocalLibraryKinds.current
-    val navIds = navEntryIds(kinds, LocalLiveTv.current)
+    val navIds = navEntryIds(kinds, LocalLiveTv.current, LocalActivity.current)
     val favoriteIds = FavoriteRow.entries.map { it.name }
     // Recordings only on servers with Live TV, so they do not count either.
     val hasLiveTv = LocalLiveTv.current
@@ -993,6 +1041,7 @@ private fun appearanceRows(
                     when (target) {
                         NavTarget.Home -> R.string.nav_home
                         NavTarget.Favorites -> R.string.nav_favorites
+                        NavTarget.Activity -> R.string.activity_title
                         NavTarget.LiveTv -> R.string.nav_live_tv
                         is NavTarget.Library -> target.kind.navTitle
                         else -> R.string.nav_home
@@ -1003,6 +1052,7 @@ private fun appearanceRows(
                         moving == id -> R.string.settings_entry_moving_sub
                         target == NavTarget.Home -> R.string.settings_nav_home_sub
                         target == NavTarget.Favorites -> R.string.settings_nav_favorites_sub
+                        target == NavTarget.Activity -> R.string.settings_nav_activity_sub
                         target == NavTarget.LiveTv -> R.string.settings_nav_live_tv_sub
                         else -> R.string.settings_nav_library_sub
                     },
@@ -1140,6 +1190,7 @@ private fun homeRows(
         when (choice.row) {
             HomeRow.RecentAlbums, HomeRow.FavoriteSongs -> hasMusic
             HomeRow.LiveTvOnNow, HomeRow.LiveTvChannels, HomeRow.Recordings -> hasLiveTv
+            HomeRow.Activity -> state.activityAvailable
             else -> true
         }
     }
@@ -1259,7 +1310,63 @@ private fun homeRows(
 }
 
 @Composable
-private fun playbackRows(state: SettingsUiState, viewModel: SettingsViewModel): List<SettingGroup> {
+private fun activityRows(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    peopleFocus: FocusRequester,
+    onPeople: () -> Unit,
+): List<SettingGroup> {
+    val activity = state.profile.activity
+    val people = mergeActivityPeople(state.activityPeople, activity.hiddenUsers, activity.hiddenUserNames)
+    val shown = people.count { it.id.toString() !in activity.hiddenUsers }
+    // "Everyone", "Nobody", or "2 of 3 people" once some are switched off.
+    val value = if (shown == people.size) {
+        stringResource(R.string.settings_activity_everyone)
+    } else if (shown == 0) {
+        stringResource(R.string.settings_activity_nobody)
+    } else {
+        pluralStringResource(R.plurals.settings_activity_some, people.size, shown, people.size)
+    }
+    return listOf(
+        SettingGroup(
+            stringResource(R.string.settings_cat_activity),
+            listOf(
+                SettingRow.Toggle(
+                    stringResource(R.string.settings_activity_avatars),
+                    stringResource(R.string.settings_activity_avatars_sub),
+                    activity.avatars,
+                    onToggle = { viewModel.updateActivity { it.copy(avatars = !it.avatars) } },
+                ),
+                SettingRow.Toggle(
+                    stringResource(R.string.settings_activity_detail),
+                    stringResource(R.string.settings_activity_detail_sub),
+                    activity.detail,
+                    onToggle = { viewModel.updateActivity { it.copy(detail = !it.detail) } },
+                ),
+                SettingRow.Value(
+                    stringResource(R.string.settings_activity_people),
+                    stringResource(
+                        if (people.isNotEmpty() && shown == 0) {
+                            R.string.settings_activity_all_hidden
+                        } else {
+                            R.string.settings_activity_people_sub
+                        },
+                    ),
+                    value,
+                    onClick = onPeople,
+                    enabled = people.isNotEmpty(),
+                    focus = peopleFocus,
+                ),
+            ),
+        ),
+    )
+}
+
+@Composable
+private fun playbackRows(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+): List<SettingGroup> {
     val playback = state.profile.playback
     val context = LocalContext.current
     val platform = remember(context) { TvPlatform.of(context) }
@@ -1923,12 +2030,15 @@ private enum class ListDialog {
     FavoriteRows,
     PhotoCustom,
     PhotoBigDataCloud,
+    ActivityPeople,
+    PlaceNames,
 }
 
 /** Name and explanation of each home row in Settings › Home. */
 private val rowTexts = mapOf(
     HomeRow.ContinueWatching to (R.string.home_continue_watching to R.string.settings_row_continue_sub),
     HomeRow.Favorites to (R.string.home_favorites to R.string.settings_row_favorites_sub),
+    HomeRow.Activity to (R.string.home_activity to R.string.settings_row_activity_sub),
     HomeRow.Latest to (R.string.home_new_in to R.string.settings_row_latest_sub),
     HomeRow.RecentAlbums to (R.string.home_recent_albums to R.string.settings_row_recent_albums_sub),
     HomeRow.FavoriteSongs to (R.string.home_favorite_songs to R.string.settings_row_favorite_songs_sub),
@@ -2052,6 +2162,11 @@ private fun systemRows(state: SettingsUiState, viewModel: SettingsViewModel): Li
                     stringResource(R.string.settings_ffmpeg),
                     stringResource(R.string.settings_ffmpeg_sub),
                     state.ffmpegVersion ?: stringResource(R.string.settings_ffmpeg_missing),
+                ),
+                info(
+                    stringResource(R.string.place_names_title),
+                    stringResource(R.string.settings_about_places_sub),
+                    GEONAMES_CREDIT,
                 ),
             ),
         ),
@@ -2377,6 +2492,102 @@ private fun deviceSummary(context: Context): DeviceSummary {
 private fun hostOf(address: String): String = address.substringAfter("://").trimEnd('/')
 
 private const val SOURCE_URL = "github.com/Glacier-Jellyfin/glacier-androidtv"
+private const val GEONAMES_CREDIT = "GeoNames (geonames.org), CC BY 4.0"
 
 /** Whether the profile can pick this favorites row here: recordings need a server with Live TV. */
 private fun Choice.offered(hasLiveTv: Boolean): Boolean = hasLiveTv || id != FavoriteRow.Recordings.name
+
+/** The "Place names" row: the chosen level at the end, the state under the label; OK opens the list of levels. */
+@Composable
+private fun placeNamesRow(
+    state: SettingsUiState,
+    focus: FocusRequester,
+    onClick: () -> Unit,
+): SettingRow {
+    val locale = LocalConfiguration.current.locales[0]
+    val level = state.placeLevel
+    val value = when (level) {
+        null -> stringResource(R.string.place_names_off)
+        0 -> stringResource(R.string.place_names_all)
+        else -> stringResource(R.string.place_names_value_from, NumberFormat.getIntegerInstance(locale).format(level))
+    }
+    val status = placeNamesStatus(level, state.placeState)
+    val sub = when (status) {
+        PlaceNamesStatus.Off -> stringResource(R.string.place_names_sub_off)
+
+        PlaceNamesStatus.Builtin -> stringResource(R.string.place_names_sub_builtin)
+
+        PlaceNamesStatus.Preparing -> stringResource(R.string.place_names_sub_preparing)
+
+        is PlaceNamesStatus.Downloading -> stringResource(R.string.place_names_sub_downloading)
+
+        is PlaceNamesStatus.Ready -> stringResource(
+            R.string.place_names_sub_ready,
+            stringResource(R.string.place_names_size, megabytesNumber(status.bytesOnDisk, locale)),
+        )
+
+        is PlaceNamesStatus.Failed -> stringResource(
+            if (status.usingFallback) R.string.place_names_sub_failed_fallback else R.string.place_names_sub_failed,
+            stringResource(
+                when (status.reason) {
+                    GeoFailure.Network -> R.string.place_names_fail_network
+                    GeoFailure.Checksum -> R.string.place_names_fail_checksum
+                    GeoFailure.Storage -> R.string.place_names_fail_storage
+                    GeoFailure.Other -> R.string.place_names_fail_other
+                },
+            ),
+        )
+    }
+    val downloading = status as? PlaceNamesStatus.Downloading
+    val fraction = downloading?.fraction
+    return SettingRow.Value(
+        stringResource(R.string.place_names_title),
+        sub,
+        value,
+        onClick = onClick,
+        focus = focus,
+        progress = fraction,
+        progressStart = downloading?.takeIf { fraction != null }
+            ?.let { stringResource(R.string.update_percent, it.percent) }.orEmpty(),
+        progressEnd = downloading?.takeIf { fraction != null }?.let {
+            stringResource(
+                R.string.place_names_size,
+                stringResource(
+                    R.string.update_bar_size,
+                    progressMegabytes(it.bytes, locale),
+                    progressMegabytes(it.total, locale),
+                ),
+            )
+        }.orEmpty(),
+    )
+}
+
+/** The levels of the place names list with their sizes: "built in" for the bundled pack, else the download size. */
+@Composable
+private fun placeNamesOptions(): List<PlaceNamesOption> {
+    val locale = LocalConfiguration.current.locales[0]
+    val integers = NumberFormat.getIntegerInstance(locale)
+    return placeNamesChoices().map { level ->
+        val pack = level?.let(GeoPacks::forLevel)
+        val raw = pack?.let { stringResource(R.string.place_names_size, megabytesNumber(it.rawSize, locale)) }.orEmpty()
+        PlaceNamesOption(
+            level = level,
+            name = when (level) {
+                null -> stringResource(R.string.place_names_off)
+                0 -> stringResource(R.string.place_names_all)
+                else -> stringResource(R.string.place_names_level, integers.format(level))
+            },
+            hint = when {
+                pack == null -> ""
+                level == GeoPacks.BUNDLED_LEVEL -> stringResource(R.string.place_names_builtin)
+                else -> stringResource(R.string.place_names_size, megabytesNumber(pack.size, locale))
+            },
+            explanation = when (level) {
+                null -> stringResource(R.string.place_names_expl_off)
+                GeoPacks.BUNDLED_LEVEL -> stringResource(R.string.place_names_expl_bundled)
+                0 -> stringResource(R.string.place_names_expl_all, raw)
+                else -> stringResource(R.string.place_names_expl_finer, raw)
+            },
+        )
+    }
+}

@@ -9,6 +9,7 @@ import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.glacier_jellyfin.androidtv.R
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoDataManager
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderContent
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderMedia
 import io.github.glacier_jellyfin.androidtv.core.data.media.FolderRepository
@@ -100,6 +101,7 @@ class PhotoViewModel @Inject constructor(
     private val geocoder: PhotoGeocoder,
     private val playback: PlaybackRepository,
     private val memory: BrowseMemory,
+    private val geoData: GeoDataManager,
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<PhotoRoute>()
 
@@ -145,6 +147,7 @@ class PhotoViewModel @Inject constructor(
 
     init {
         load()
+        viewModelScope.launch { geoData.ensure() }
         val photos = state.map { (it.current as? FolderMedia.Photo) to it.slideshowRunning }.distinctUntilChanged()
         val locations = combine(photos, detailedLocation) { (photo, slideshow), detail ->
             photo?.let { Triple(it, detail?.takeIf { entry -> entry.first == it.id }?.second, !slideshow) }
@@ -163,9 +166,11 @@ class PhotoViewModel @Inject constructor(
                     }
                     val id = photo.id
                     _state.update { if (it.current?.id == id) it.copy(resolvedLocation = id to source) else it }
-                    val place = geocoder.resolve(source, options, Locale.getDefault(), interactive)
-                        ?: return@collectLatest
-                    _state.update { if (it.current?.id == id) it.copy(resolvedPhoto = id to place) else it }
+                    geocoder.observePlace(source, options, Locale.getDefault(), interactive).collect { place ->
+                        _state.update {
+                            if (it.current?.id == id) it.copy(resolvedPhoto = place?.let { id to it }) else it
+                        }
+                    }
                 }
         }
     }
@@ -297,15 +302,20 @@ class PhotoViewModel @Inject constructor(
         _info.value = PhotoInfoState(item)
         infoJob?.cancel()
         infoJob = viewModelScope.launch {
-            runSuspendCatching { repository.photoDetails(item) }
-                .onSuccess { details ->
-                    if (item is FolderMedia.Photo) detailedLocation.value = item.id to details.location
-                    _info.update { it?.copy(details = details) }
-                }
+            val details = runSuspendCatching { repository.photoDetails(item) }
                 .onFailure { error ->
                     Log.w(TAG, "Loading the details of ${item.id} failed", error)
                     _info.update { it?.copy(failed = true) }
                 }
+                .getOrNull() ?: return@launch
+            _info.update { it?.copy(details = details) }
+            when (item) {
+                is FolderMedia.Photo -> detailedLocation.value = item.id to details.location
+                is FolderMedia.Video -> geocoder.observeOfflinePlace(details.location, Locale.getDefault())
+                    .collect { place ->
+                        _info.update { if (it?.item?.id == item.id) it.copy(place = place) else it }
+                    }
+            }
         }
     }
 

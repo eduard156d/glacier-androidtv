@@ -126,10 +126,12 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
     val length = video?.let { runtimeText(details?.runtimeMs ?: it.item.runtimeMs) }
     val listed = (item as? FolderMedia.Photo)?.photo?.location
     val namedLocation = details?.location?.name ?: listed?.name
-    val location = listOfNotNull(
-        namedLocation ?: place?.name,
-        locationText(details?.latitude ?: listed?.latitude, details?.longitude ?: listed?.longitude, details?.altitude),
-    ).joinToString(" · ").takeIf(String::isNotEmpty)
+    val placeName = namedLocation ?: place?.name
+    val coordinates = locationText(
+        details?.latitude ?: listed?.latitude,
+        details?.longitude ?: listed?.longitude,
+        details?.altitude,
+    )
     val facts = listOfNotNull(
         taken?.let { stringResource(R.string.photo_info_date) to it },
         folder?.let { stringResource(R.string.photo_info_folder) to it },
@@ -165,10 +167,19 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (facts.isNotEmpty() || location != null || details?.path != null) {
+            if (facts.isNotEmpty() || placeName != null || coordinates != null || details?.path != null) {
                 Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     facts.forEach { (label, value) -> FactRow(label, value, labelWidth = LABEL_WIDTH) }
-                    location?.let {
+                    placeName?.let {
+                        FactRow(
+                            stringResource(R.string.photo_info_place),
+                            it,
+                            labelWidth = LABEL_WIDTH,
+                            maxValueLines = Int.MAX_VALUE,
+                        )
+                    }
+                    if (namedLocation == null && place?.fromOpenStreetMap == true) OpenStreetMapAttribution()
+                    coordinates?.let {
                         FactRow(
                             stringResource(R.string.photo_info_location),
                             it,
@@ -176,7 +187,6 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
                             maxValueLines = Int.MAX_VALUE,
                         )
                     }
-                    if (namedLocation == null && place?.fromOpenStreetMap == true) OpenStreetMapAttribution()
                     details?.path?.let {
                         FactRow(
                             stringResource(R.string.photo_info_path),

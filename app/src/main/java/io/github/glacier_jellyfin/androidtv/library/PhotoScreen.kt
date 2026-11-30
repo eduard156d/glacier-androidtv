@@ -528,7 +528,13 @@ fun PhotoScreen(
         current?.let { PhotoMenuHost(it, state.menu, viewModel) }
 
         info?.let {
-            PhotoInfoPanel(it, video, viewModel::transcodeStatus, state.photoPlace, onDismiss = viewModel::closeDetails)
+            PhotoInfoPanel(
+                it,
+                video,
+                viewModel::transcodeStatus,
+                place = state.photoPlace ?: it.place,
+                onDismiss = viewModel::closeDetails,
+            )
         }
     }
 }

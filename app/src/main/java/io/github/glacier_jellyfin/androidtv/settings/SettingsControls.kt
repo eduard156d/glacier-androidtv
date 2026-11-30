@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
@@ -170,6 +172,8 @@ internal fun OptionCard(
     enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
+    /** Makes the whole card the focusable, clickable element (OK triggers it); [trailing] then only shows state. */
+    onClick: (() -> Unit)? = null,
     /** Lifted to be moved: larger, tinted and outlined in the accent. */
     highlighted: Boolean = false,
     /** Steps back while another card is lifted. */
@@ -204,18 +208,33 @@ internal fun OptionCard(
             .fillMaxWidth()
             // Up/Down move card by card, also between a switch on the right and choices on the left.
             .focusGroup()
-            .then(if (enabled) Modifier else Modifier.focusable(interactionSource = interaction))
+            .then(
+                when {
+                    !enabled -> Modifier.focusable(interactionSource = interaction)
+
+                    onClick != null -> Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
+
+                    else -> Modifier
+                },
+            )
             .clip(shape)
             .background(GlacierColors.GlassFill)
+            .then(if (focused && onClick != null) Modifier.background(accent.copy(alpha = 0.14f)) else Modifier)
             .then(if (highlighted) Modifier.background(accent.copy(alpha = 0.16f)) else Modifier)
             .border(
                 when {
                     highlighted -> 3.dp
+                    focused && onClick != null -> 3.dp
                     focused -> 2.dp
                     else -> 1.dp
                 },
                 when {
                     highlighted -> accent
+                    focused && onClick != null -> accent
                     focused -> accent.copy(alpha = 0.6f)
                     else -> GlacierColors.GlassBorder
                 },
@@ -680,7 +699,7 @@ internal fun InfoCard(
     }
 }
 
-/** Below the update card while it downloads: the progress, the version and the size so far. */
+/** Below a card while it downloads (update, place names): the progress, a text at the start and one at the end. */
 @Composable
 internal fun UpdateProgress(
     progress: Float,
@@ -692,14 +711,12 @@ internal fun UpdateProgress(
         Box(Modifier.fillMaxWidth().height(8.dp).clip(PillShape).background(GlacierColors.GlassFill2)) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(PillShape).background(accent))
         }
+        // Numbers such as "8 %" keep their order in a right-to-left layout; the row still mirrors.
+        val numbers = GlacierText.mono(16).copy(textDirection = TextDirection.ContentOrLtr)
         Row(Modifier.fillMaxWidth()) {
-            Text(
-                progressStart,
-                style = GlacierText.mono(16),
-                color = GlacierColors.Mist,
-                modifier = Modifier.weight(1f),
-            )
-            Text(progressEnd, style = GlacierText.mono(16), color = GlacierColors.Mist)
+            Text(progressStart, style = numbers, color = GlacierColors.Mist)
+            Spacer(Modifier.weight(1f))
+            Text(progressEnd, style = numbers, color = GlacierColors.Mist)
         }
     }
 }
@@ -772,15 +789,18 @@ internal fun LanguagePicker(
 }
 
 @Composable
-private fun LanguageRow(
+internal fun LanguageRow(
     entry: LanguageEntry,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
+    /** Called when the row takes focus. */
+    onFocused: () -> Unit = {},
 ) {
     val accent = LocalAccent.current.main
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    LaunchedEffect(focused) { if (focused) onFocused() }
     val shape = RoundedCornerShape(GlacierShapes.RadiusMd)
     val foreground = when {
         focused -> GlacierColors.Void

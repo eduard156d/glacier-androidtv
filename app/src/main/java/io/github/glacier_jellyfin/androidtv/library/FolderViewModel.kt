@@ -216,12 +216,17 @@ class FolderViewModel @Inject constructor(
                 .onFailure { Log.w(TAG, "Loading the card's details failed", it) }
                 .getOrNull()
             updateInfo(item.id) { it.copy(details = details, failed = details == null) }
-            val photo = (item as? FolderMedia.Photo)?.photo ?: return@launch
-            val location = details?.location?.takeIf { it.name != null || it.coordinates != null } ?: photo.location
-            val place = runSuspendCatching {
-                geocoder.resolve(location, settings.photoGeocoding.first(), Locale.getDefault(), interactive = true)
-            }.getOrNull() ?: return@launch
-            updateInfo(item.id) { it.copy(place = place) }
+            val location = details?.location?.takeIf { it.name != null || it.coordinates != null }
+                ?: (item as? FolderMedia.Photo)?.photo?.location
+                ?: return@launch
+            val locale = Locale.getDefault()
+            val places = when (item) {
+                is FolderMedia.Photo -> geocoder.observePlace(
+                    location, settings.photoGeocoding.first(), locale, interactive = true,
+                )
+                is FolderMedia.Video -> geocoder.observeOfflinePlace(location, locale)
+            }
+            places.collect { place -> updateInfo(item.id) { it.copy(place = place) } }
         }
     }
 

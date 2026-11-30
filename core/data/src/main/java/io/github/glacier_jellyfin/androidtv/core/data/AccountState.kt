@@ -15,6 +15,8 @@ data class AccountState(
     /** Which profile opens by itself when the app starts (Settings › System). */
     val startProfile: StartProfile = StartProfile(),
     internal val bigDataCloudKey: String? = null,
+    /** Device-wide "Place names" setting: minimum inhabitants of the pack in use (0: all places), null while off. */
+    val placeNamesLevel: Int? = 15_000,
 )
 
 @Serializable

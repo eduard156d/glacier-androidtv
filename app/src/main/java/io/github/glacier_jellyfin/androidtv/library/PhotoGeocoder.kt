@@ -9,6 +9,8 @@ import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.glacier_jellyfin.androidtv.BuildConfig
 import io.github.glacier_jellyfin.androidtv.core.data.AccountRepository
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.GeoDataManager
+import io.github.glacier_jellyfin.androidtv.core.data.geodata.PlaceFormatter
 import io.github.glacier_jellyfin.androidtv.core.data.media.PhotoLocation
 import io.github.glacier_jellyfin.androidtv.core.data.settings.PhotoGeocodingProtocol
 import io.github.glacier_jellyfin.androidtv.core.data.settings.PhotoGeocodingSettings
@@ -22,6 +24,11 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -47,6 +54,7 @@ internal val PhotoLocation.coordinates: PhotoCoordinates?
 class PhotoGeocoder @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val accounts: AccountRepository,
+    private val geoData: GeoDataManager,
 ) {
     private data class Request(
         val lookup: PhotoGeocodingLookup,
@@ -59,7 +67,30 @@ class PhotoGeocoder @Inject constructor(
     private val publicNominatimLock = Mutex()
     private var nextPublicNominatimRequest = 0L
 
-    suspend fun resolve(
+    /** Keep names from metadata and configured providers ahead of the offline place pack. */
+    fun observePlace(
+        location: PhotoLocation,
+        settings: PhotoGeocodingSettings,
+        locale: Locale,
+        interactive: Boolean,
+    ): Flow<PhotoPlace?> = flow {
+        val place = runSuspendCatching { resolve(location, settings, locale, interactive) }.getOrNull()
+        if (place != null) emit(place) else emitAll(observeOfflinePlace(location, locale))
+    }
+
+    fun observeOfflinePlace(location: PhotoLocation, locale: Locale): Flow<PhotoPlace?> {
+        val point = location.coordinates ?: return flowOf(null)
+        return geoData.lookupLevel.map { level ->
+            if (level == null) return@map null
+            runSuspendCatching { geoData.lookup(point.latitude, point.longitude, locale.language) }
+                .getOrNull()
+                ?.let { PlaceFormatter.format(it, locale) }
+                ?.takeIf(String::isNotBlank)
+                ?.let { PhotoPlace(it) }
+        }
+    }
+
+    private suspend fun resolve(
         location: PhotoLocation,
         settings: PhotoGeocodingSettings,
         locale: Locale,

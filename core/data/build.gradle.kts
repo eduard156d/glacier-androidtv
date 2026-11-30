@@ -23,6 +23,7 @@ dependencies {
     implementation(project(":core:log"))
     api(project(":core:jellyfin"))
     implementation(libs.androidx.datastore)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)
@@ -30,4 +31,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
 }

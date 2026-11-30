@@ -162,7 +162,7 @@ fun PhotoScreen(
     val item = state.current
     val playing = if (item is FolderMedia.Video) video.playing else state.slideshowRunning
     val controlsVisible = controlsOpen && item != null && !modalOpen
-    val listedLocation = (item as? FolderMedia.Photo)?.photo?.location
+    val listedLocation = state.photoLocation
     val location = listedLocation?.name ?: state.photoPlace?.name
         ?: listedLocation?.let { locationText(it.latitude, it.longitude) }
     val date = longTakenText(item?.date)

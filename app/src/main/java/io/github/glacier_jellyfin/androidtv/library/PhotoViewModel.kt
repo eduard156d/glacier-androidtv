@@ -63,10 +63,13 @@ data class PhotoState(
     /** The last photo or video was deleted: the screen goes back. */
     val closed: Boolean = false,
     val resolvedPhoto: Pair<UUID, PhotoPlace>? = null,
+    val resolvedLocation: Pair<UUID, PhotoLocation>? = null,
 ) {
     val current: FolderMedia? get() = media.getOrNull(index)
     val slideshowRunning: Boolean get() = slideshow == PhotoSlideshow.Running
     val photoPlace: PhotoPlace? get() = resolvedPhoto?.takeIf { it.first == current?.id }?.second
+    val photoLocation: PhotoLocation? get() = resolvedLocation?.takeIf { it.first == current?.id }?.second
+        ?: (current as? FolderMedia.Photo)?.photo?.location
 }
 
 enum class PhotoSlideshow { Off, Running, Paused }
@@ -142,28 +145,24 @@ class PhotoViewModel @Inject constructor(
 
     init {
         load()
-        val photos = state.map {
-            val photo = (it.current as? FolderMedia.Photo)?.photo
-            photo to it.slideshowRunning
-        }.distinctUntilChanged()
+        val photos = state.map { (it.current as? FolderMedia.Photo) to it.slideshowRunning }.distinctUntilChanged()
         val locations = combine(photos, detailedLocation) { (photo, slideshow), detail ->
-            photo?.let {
-                val listed = it.location
-                val lookedUp = detail?.takeIf { entry -> entry.first == it.id }?.second
-                val location = when {
-                    listed.name != null -> listed
-                    lookedUp?.name != null -> lookedUp
-                    listed.coordinates != null -> listed
-                    else -> lookedUp ?: listed
-                }
-                Triple(it.id, location, !slideshow)
-            }
+            photo?.let { Triple(it, detail?.takeIf { entry -> entry.first == it.id }?.second, !slideshow) }
         }.distinctUntilChanged()
         viewModelScope.launch {
             combine(locations, settings.photoGeocoding) { location, options -> location to options }
                 .collectLatest { (location, options) ->
                     _state.update { it.copy(resolvedPhoto = null) }
-                    val (id, source, interactive) = location ?: return@collectLatest
+                    val (photo, lookedUp, interactive) = location ?: return@collectLatest
+                    val listed = repository.photoLocation(photo)
+                    val source = when {
+                        listed.name != null -> listed
+                        lookedUp?.name != null -> lookedUp
+                        listed.coordinates != null -> listed
+                        else -> lookedUp ?: listed
+                    }
+                    val id = photo.id
+                    _state.update { if (it.current?.id == id) it.copy(resolvedLocation = id to source) else it }
                     val place = geocoder.resolve(source, options, Locale.getDefault(), interactive)
                         ?: return@collectLatest
                     _state.update { if (it.current?.id == id) it.copy(resolvedPhoto = id to place) else it }

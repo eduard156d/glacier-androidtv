@@ -19,7 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.extensions.imageApi
@@ -133,10 +135,12 @@ class FolderRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val recordingFolders: RecordingFolders,
 ) {
-    private data class ImageKey(val server: String, val user: UUID, val item: UUID, val tag: String)
+    private data class ImageKey(val server: String, val user: UUID, val item: UUID, val revision: String)
 
     private val primaryImages = LruCache<ImageKey, ImageInfo>(512)
     private val imageRequests = Semaphore(6)
+    private val attachedLocations = LruCache<ImageKey, PhotoLocation>(128)
+    private val attachedLocationLock = Mutex()
 
     /**
      * The folder [folderId]. Without one, the top: the libraries of [type] as folders,
@@ -190,11 +194,36 @@ class FolderRepository @Inject constructor(
     }
 
     /**
+     * Attached JPEGs have no metadata of their own in Jellyfin's item list. Fetch their original image only
+     * when shown or opened in Details. The versioned display URL changes with the JPEG's cache tag.
+     */
+    suspend fun photoLocation(item: FolderMedia.Photo): PhotoLocation {
+        val listed = item.photo.location
+        if (!item.isLivePhoto) return listed
+        val session = sessions.session.value ?: return listed
+        val key = ImageKey(session.server.id, session.userId, item.id, item.photo.fullUrl)
+        val exif = attachedLocations.get(key) ?: attachedLocationLock.withLock {
+            attachedLocations.get(key) ?: attachedPhotoExifLocation(
+                session.api.imageApi.getItemImageUrl(itemId = item.id, imageType = ImageType.PRIMARY),
+                session.authorization(),
+            )?.also { attachedLocations.put(key, it) }
+        }
+        return if (exif?.latitude != null && exif.longitude != null) {
+            listed.copy(latitude = exif.latitude, longitude = exif.longitude)
+        } else {
+            listed
+        }
+    }
+
+    /**
      * The file and camera details of the photo or video [item], fetched when the viewer's details open. A photo has no
      * media source, so its file size comes from the download's Content-Length when the server does not give it.
      */
     suspend fun photoDetails(item: FolderMedia): PhotoDetails {
-        (item as? FolderMedia.Photo)?.attachedImageDetails?.let { return it }
+        if (item is FolderMedia.Photo && item.attachedImageDetails != null) {
+            val location = photoLocation(item)
+            return item.attachedImageDetails.copy(latitude = location.latitude, longitude = location.longitude)
+        }
         return withContext(Dispatchers.IO) {
             val session = checkNotNull(sessions.session.value) { "No profile is signed in" }
             val id = item.id

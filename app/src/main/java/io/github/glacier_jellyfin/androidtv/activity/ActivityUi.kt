@@ -110,7 +110,7 @@ fun ActivityCard(
         } else {
             episodeSubtitle(item)
         },
-        imageUrl = when {
+        imageModel = when {
             isShow -> item.showThumbUrl ?: item.posterUrl
             item.kind == ItemKind.Episode -> item.thumbUrl ?: item.showThumbUrl ?: item.posterUrl
             else -> item.thumbUrl ?: item.backdropUrl ?: item.posterUrl

@@ -25,7 +25,8 @@ object VideoRotation {
     ): Int {
         val rotation = normalized(clockwiseDegrees)
         if (rotation % HALF_TURN != QUARTER_TURN) return 0
-        if (videoWidth <= 0 || videoHeight <= 0 || videoWidth == videoHeight || frameWidth == frameHeight) return 0
+        if (videoWidth <= 0 || videoHeight <= 0) return 0
+        if (videoWidth == videoHeight || frameWidth == frameHeight) return 0
         return rotation.takeIf { (videoWidth > videoHeight) == (frameWidth > frameHeight) } ?: 0
     }
 

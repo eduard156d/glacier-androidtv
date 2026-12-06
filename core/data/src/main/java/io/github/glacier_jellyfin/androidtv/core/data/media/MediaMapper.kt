@@ -305,8 +305,11 @@ internal class MediaMapper(private val api: ApiClient) {
     private fun photoAspectRatio(dto: BaseItemDto): Float? = imageAspectRatio(dto.width, dto.height)
         ?: dto.primaryImageAspectRatio?.toFloat()?.takeIf { it > 0f }
 
-    private fun imageAspectRatio(width: Int?, height: Int?): Float? =
-        if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
+    private fun imageAspectRatio(width: Int?, height: Int?): Float? {
+        val validWidth = width?.takeIf { it > 0 } ?: return null
+        val validHeight = height?.takeIf { it > 0 } ?: return null
+        return validWidth.toFloat() / validHeight
+    }
 
     private fun image(
         id: UUID,

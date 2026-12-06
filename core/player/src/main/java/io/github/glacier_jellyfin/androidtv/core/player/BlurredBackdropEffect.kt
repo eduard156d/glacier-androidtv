@@ -65,7 +65,11 @@ object BackdropGeometry {
     /** One blur tap: where to read, in texels from the centre, and its weight. */
     data class Tap(val offset: Float, val weight: Float)
 
-    data class Kernel(val centre: Float, val taps: List<Tap>, val standardDeviation: Float)
+    data class Kernel(
+        val centre: Float,
+        val taps: List<Tap>,
+        val standardDeviation: Float,
+    )
 
     /** A rectangle of the input in texture coordinates. */
     data class Window(
@@ -79,13 +83,22 @@ object BackdropGeometry {
     data class Extent(val halfWidth: Float, val halfHeight: Float)
 
     /** Whether fitting the rotated video into the output frame leaves space around it. */
-    fun hasBars(width: Int?, height: Int?, rotation: Int?, frameAspect: Float = FRAME_ASPECT): Boolean {
+    fun hasBars(
+        width: Int?,
+        height: Int?,
+        rotation: Int?,
+        frameAspect: Float = FRAME_ASPECT,
+    ): Boolean {
         val aspect = VideoRotation.displayAspect(width, height, rotation) ?: return false
         return abs(aspect - frameAspect) > ASPECT_TOLERANCE
     }
 
     /** Use the measured viewport when supplied, else pad the video to 16:9 at the input resolution. */
-    fun outputSize(inputWidth: Int, inputHeight: Int, frame: BackdropFrame? = null): Pair<Int, Int> {
+    fun outputSize(
+        inputWidth: Int,
+        inputHeight: Int,
+        frame: BackdropFrame? = null,
+    ): Pair<Int, Int> {
         if (frame != null) return frame.width to frame.height
         return if (inputWidth.toFloat() / inputHeight > FRAME_ASPECT) {
             inputWidth to (inputWidth / FRAME_ASPECT / 2f).roundToInt() * 2
@@ -164,10 +177,8 @@ object BackdropGeometry {
 }
 
 @OptIn(UnstableApi::class)
-private class BlurredBackdropProgram(
-    private val frame: BackdropFrame?,
-    private val useRenderEffect: Boolean,
-) : BaseGlShaderProgram(false, 1) {
+private class BlurredBackdropProgram(private val frame: BackdropFrame?, private val useRenderEffect: Boolean) :
+    BaseGlShaderProgram(false, 1) {
     private val downsample = GlProgram(VERTEX, DOWNSAMPLE)
     private val blur = GlProgram(VERTEX, blurShader())
     private val copy = GlProgram(VERTEX, COPY_FRAGMENT)
@@ -195,7 +206,12 @@ private class BlurredBackdropProgram(
             sampleUv = if (useRenderEffect) crop else WHOLE
             copyUv = if (useRenderEffect) WHOLE else crop
             sharp = BackdropGeometry.sharpExtent(inputWidth, inputHeight, outW, outH)
-            val (blurW, blurH) = BackdropGeometry.blurSize(inputWidth, inputHeight, useRenderEffect, outW.toFloat() / outH)
+            val (blurW, blurH) = BackdropGeometry.blurSize(
+                inputWidth,
+                inputHeight,
+                useRenderEffect,
+                outW.toFloat() / outH,
+            )
             if (!allocated || blurW != blurWidth || blurH != blurHeight) {
                 freeTextures()
                 blurWidth = blurW

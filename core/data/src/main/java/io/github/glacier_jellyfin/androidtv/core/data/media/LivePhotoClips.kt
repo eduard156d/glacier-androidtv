@@ -12,8 +12,11 @@ internal fun livePhotoStems(stillPaths: Sequence<String?>): Set<String> =
 internal fun livePhotoStillStem(path: String?): String? = path?.replace('\\', '/')?.fileStem()
 
 /** A short MOV alongside its still image is treated as an exported Live Photo clip. */
-internal fun isLivePhotoClip(path: String?, runtimeMs: Long?, stillStems: Set<String>): Boolean =
-    livePhotoClipStem(path, runtimeMs)?.let(stillStems::contains) == true
+internal fun isLivePhotoClip(
+    path: String?,
+    runtimeMs: Long?,
+    stillStems: Set<String>,
+): Boolean = livePhotoClipStem(path, runtimeMs)?.let(stillStems::contains) == true
 
 internal fun livePhotoClipStem(path: String?, runtimeMs: Long?): String? {
     if (runtimeMs == null || runtimeMs !in 1L..MAX_LIVE_PHOTO_MS) return null

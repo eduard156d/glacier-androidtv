@@ -63,17 +63,23 @@ private fun rememberStillImageModel(url: String, source: SourceVideo?): Any {
 internal fun MediaPhoto.imageRequest(context: Context, url: String): ImageRequest.Builder =
     stillImageRequest(context, url, livePhotoVideo)
 
-private fun stillImageRequest(context: Context, url: String, source: SourceVideo?): ImageRequest.Builder =
-    ImageRequest.Builder(context).data(url).apply {
-        val turn = source.stillClockwiseTurn()
-        if (turn != 0 && source != null) {
-            transformations(VideoPreviewRotation(source.width ?: 0, source.height ?: 0, turn))
-        }
+private fun stillImageRequest(
+    context: Context,
+    url: String,
+    source: SourceVideo?,
+): ImageRequest.Builder = ImageRequest.Builder(context).data(url).apply {
+    val turn = source.stillClockwiseTurn()
+    if (turn != 0 && source != null) {
+        transformations(VideoPreviewRotation(source.width ?: 0, source.height ?: 0, turn))
     }
+}
 
 /** Jellyfin reports FFmpeg's counterclockwise angle. Android's bitmap matrix uses clockwise degrees. */
 internal fun SourceVideo?.stillClockwiseTurn(): Int {
-    if (this == null || (width ?: 0) <= 0 || (height ?: 0) <= 0 || width == height) return 0
+    if (this == null) return 0
+    val videoWidth = width ?: return 0
+    val videoHeight = height ?: return 0
+    if (videoWidth <= 0 || videoHeight <= 0 || videoWidth == videoHeight) return 0
     val turn = VideoRotation.normalized(-(rotation ?: 0))
     return if (turn % HALF_TURN == 0) 0 else turn
 }

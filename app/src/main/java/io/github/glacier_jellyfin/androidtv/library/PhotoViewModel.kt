@@ -76,8 +76,11 @@ data class PhotoState(
 enum class PhotoSlideshow { Off, Running, Paused }
 
 /** Give the clip room within the photo's interval. A long clip can still be cut off by the slideshow timer. */
-internal fun livePhotoDelayMs(delayMs: Long, clipMs: Long, slideMs: Long?): Long =
-    if (slideMs == null) delayMs else minOf(delayMs, (slideMs - clipMs).coerceAtLeast(0L))
+internal fun livePhotoDelayMs(
+    delayMs: Long,
+    clipMs: Long,
+    slideMs: Long?,
+): Long = if (slideMs == null) delayMs else minOf(delayMs, (slideMs - clipMs).coerceAtLeast(0L))
 
 /** What is open over the viewer: the options of the current item, or the question before deleting it. */
 enum class PhotoMenu { Options, ConfirmDelete }
@@ -226,6 +229,7 @@ class PhotoViewModel @Inject constructor(
         _state.update { it.copy(slideshow = PhotoSlideshow.Running) }
         when (current) {
             is FolderMedia.Video -> resumeVideo(current)
+
             is FolderMedia.Photo -> {
                 val duration = startPhotoTimer(state.slideRemainingMs)
                 if (state.slideshow == PhotoSlideshow.Off) {
@@ -310,6 +314,7 @@ class PhotoViewModel @Inject constructor(
             _info.update { it?.copy(details = details) }
             when (item) {
                 is FolderMedia.Photo -> detailedLocation.value = item.id to details.location
+
                 is FolderMedia.Video -> geocoder.observeOfflinePlace(details.location, Locale.getDefault())
                     .collect { place ->
                         _info.update { if (it?.item?.id == item.id) it.copy(place = place) else it }
@@ -438,7 +443,8 @@ class PhotoViewModel @Inject constructor(
     private fun resumeLivePhoto() {
         val state = _state.value
         val clip = (state.current as? FolderMedia.Photo)?.liveClip ?: return
-        if (!active || state.slideshow == PhotoSlideshow.Paused || state.menu != null || _info.value != null) return
+        val panelOpen = state.menu != null || _info.value != null
+        if (!active || state.slideshow == PhotoSlideshow.Paused || panelOpen) return
         if (liveClipStart?.isActive == true) return
         val wait = liveClipDelayRemaining
         if (wait == null) {

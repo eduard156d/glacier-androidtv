@@ -135,7 +135,12 @@ class FolderRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val recordingFolders: RecordingFolders,
 ) {
-    private data class ImageKey(val server: String, val user: UUID, val item: UUID, val revision: String)
+    private data class ImageKey(
+        val server: String,
+        val user: UUID,
+        val item: UUID,
+        val revision: String,
+    )
 
     private val primaryImages = LruCache<ImageKey, ImageInfo>(512)
     private val imageRequests = Semaphore(6)
@@ -231,7 +236,8 @@ class FolderRepository @Inject constructor(
             if (details.sizeBytes != null) {
                 details
             } else {
-                details.copy(sizeBytes = downloadSize(session.api.libraryApi.getDownloadUrl(id), session.authorization()))
+                val size = downloadSize(session.api.libraryApi.getDownloadUrl(id), session.authorization())
+                details.copy(sizeBytes = size)
             }
         }
     }
@@ -303,12 +309,7 @@ class FolderRepository @Inject constructor(
         val videos = items.filter { it.isVideo }
         val screened = ageFilter.screen(videos.map(mapper::item)).associateBy { it.id }
         val attachedStills = attachedStills(session, videos, screened, stillStems)
-        val clipsByStem = if (showLivePhotoClips) videos.mapNotNull { video ->
-            if (video.type != BaseItemKind.VIDEO) return@mapNotNull null
-            val runtime = screened[video.id]?.runtimeMs ?: return@mapNotNull null
-            val stem = livePhotoClipStem(video.path, runtime) ?: return@mapNotNull null
-            if (stem in stillStems) stem to LivePhotoClip(video.id, runtime) else null
-        }.toMap() else emptyMap()
+        val clipsByStem = if (showLivePhotoClips) liveClipsByStem(videos, screened, stillStems) else emptyMap()
         return items.mapNotNull { dto ->
             when {
                 dto.isVideo -> screened[dto.id]?.let {
@@ -344,6 +345,17 @@ class FolderRepository @Inject constructor(
             }
         }
     }
+
+    private fun liveClipsByStem(
+        videos: List<BaseItemDto>,
+        screened: Map<UUID, MediaItem>,
+        stillStems: Set<String>,
+    ): Map<String, LivePhotoClip> = videos.mapNotNull { video ->
+        if (video.type != BaseItemKind.VIDEO) return@mapNotNull null
+        val runtime = screened[video.id]?.runtimeMs ?: return@mapNotNull null
+        val stem = livePhotoClipStem(video.path, runtime) ?: return@mapNotNull null
+        if (stem in stillStems) stem to LivePhotoClip(video.id, runtime) else null
+    }.toMap()
 
     private suspend fun attachedStills(
         session: Session,

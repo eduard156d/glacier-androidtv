@@ -43,7 +43,11 @@ internal fun deleteConfirmationTitle(item: FolderMedia): Int = when {
 }
 
 @Composable
-internal fun MediaDeleteDialog(item: FolderMedia, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun MediaDeleteDialog(
+    item: FolderMedia,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     ConfirmDeleteDialog(
         title = stringResource(deleteConfirmationTitle(item)),
         body = stringResource(R.string.photo_delete_body, item.name),

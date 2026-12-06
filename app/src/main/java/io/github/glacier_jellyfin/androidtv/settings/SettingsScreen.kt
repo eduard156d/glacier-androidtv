@@ -938,24 +938,33 @@ private fun photoRows(
                     state.profile.folders.showLivePhotoClips,
                     onToggle = { viewModel.updateFolders { it.copy(showLivePhotoClips = !it.showLivePhotoClips) } },
                 ),
-                if (state.profile.folders.showLivePhotoClips) SettingRow.Toggle(
-                    stringResource(R.string.settings_live_photo_sound),
-                    stringResource(R.string.settings_live_photo_sound_sub),
-                    state.profile.folders.livePhotoSound,
-                    onToggle = { viewModel.updateFolders { it.copy(livePhotoSound = !it.livePhotoSound) } },
-                ) else null,
-                if (state.profile.folders.showLivePhotoClips) SettingRow.Choice(
-                    stringResource(R.string.settings_live_photo_delay),
-                    stringResource(R.string.settings_live_photo_delay_sub),
-                    FolderSettings.LivePhotoDelaySeconds.map { stringResource(R.string.settings_slide_seconds, it) },
-                    FolderSettings.LivePhotoDelaySeconds.indexOf(
-                        state.profile.folders.livePhotoDelaySeconds.takeIf { it in FolderSettings.LivePhotoDelaySeconds }
-                            ?: FolderSettings.DefaultLivePhotoDelaySeconds,
-                    ),
-                    onSelect = { i ->
-                        viewModel.updateFolders { it.copy(livePhotoDelaySeconds = FolderSettings.LivePhotoDelaySeconds[i]) }
-                    },
-                ) else null,
+                if (state.profile.folders.showLivePhotoClips) {
+                    SettingRow.Toggle(
+                        stringResource(R.string.settings_live_photo_sound),
+                        stringResource(R.string.settings_live_photo_sound_sub),
+                        state.profile.folders.livePhotoSound,
+                        onToggle = { viewModel.updateFolders { it.copy(livePhotoSound = !it.livePhotoSound) } },
+                    )
+                } else {
+                    null
+                },
+                if (state.profile.folders.showLivePhotoClips) {
+                    val delayOptions = FolderSettings.LivePhotoDelaySeconds
+                    val delay = state.profile.folders.livePhotoDelaySeconds.takeIf { it in delayOptions }
+                        ?: FolderSettings.DEFAULT_LIVE_PHOTO_DELAY_SECONDS
+                    SettingRow.Choice(
+                        stringResource(R.string.settings_live_photo_delay),
+                        stringResource(R.string.settings_live_photo_delay_sub),
+                        delayOptions.map { stringResource(R.string.settings_slide_seconds, it) },
+                        delayOptions.indexOf(delay),
+                        onSelect = { i ->
+                            val seconds = delayOptions[i]
+                            viewModel.updateFolders { it.copy(livePhotoDelaySeconds = seconds) }
+                        },
+                    )
+                } else {
+                    null
+                },
             ),
         ).takeIf { LibraryKind.HomeVideos in LocalLibraryKinds.current },
         SettingGroup(
@@ -1364,10 +1373,7 @@ private fun activityRows(
 }
 
 @Composable
-private fun playbackRows(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-): List<SettingGroup> {
+private fun playbackRows(state: SettingsUiState, viewModel: SettingsViewModel): List<SettingGroup> {
     val playback = state.profile.playback
     val context = LocalContext.current
     val platform = remember(context) { TvPlatform.of(context) }

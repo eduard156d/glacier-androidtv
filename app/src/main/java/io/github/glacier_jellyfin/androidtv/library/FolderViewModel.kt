@@ -222,8 +222,12 @@ class FolderViewModel @Inject constructor(
             val locale = Locale.getDefault()
             val places = when (item) {
                 is FolderMedia.Photo -> geocoder.observePlace(
-                    location, settings.photoGeocoding.first(), locale, interactive = true,
+                    location,
+                    settings.photoGeocoding.first(),
+                    locale,
+                    interactive = true,
                 )
+
                 is FolderMedia.Video -> geocoder.observeOfflinePlace(location, locale)
             }
             places.collect { place -> updateInfo(item.id) { it.copy(place = place) } }

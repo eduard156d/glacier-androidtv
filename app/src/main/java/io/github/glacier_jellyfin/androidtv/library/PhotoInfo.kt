@@ -167,7 +167,8 @@ private fun ContentTab(info: PhotoInfoState, place: PhotoPlace?) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (facts.isNotEmpty() || placeName != null || coordinates != null || details?.path != null) {
+            val hasLocation = placeName != null || coordinates != null
+            if (facts.isNotEmpty() || hasLocation || details?.path != null) {
                 Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     facts.forEach { (label, value) -> FactRow(label, value, labelWidth = LABEL_WIDTH) }
                     placeName?.let {

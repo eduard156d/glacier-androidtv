@@ -110,7 +110,7 @@ fun mediaSections(content: FolderContent, settings: FolderSettings): List<MediaS
 @HiltViewModel
 class FolderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
     private val repository: FolderRepository,
     private val sessions: SessionManager,
     private val settings: SettingsRepository,
@@ -259,7 +259,6 @@ class FolderViewModel @Inject constructor(
         _state.update { it.copy(options = null, content = after, refocus = next) }
         viewModelScope.launch {
             runSuspendCatching { repository.delete(item.id) }
-                .onSuccess { _events.send(UiEvent.Toast(R.string.photo_deleted, listOf(item.name))) }
                 .onFailure { error ->
                     Log.w(TAG, "Deleting ${item.id} failed", error)
                     _state.update {

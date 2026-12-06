@@ -4,7 +4,9 @@ plugins {
 
 android {
     namespace = "io.github.glacier_jellyfin.androidtv.core.player"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 28
@@ -34,6 +36,12 @@ dependencies {
     implementation(project(":core:ffmpeg"))
     // Full ASS/SSA rendering (signs, fonts, animation) that Media3's own parser lacks.
     api(libs.libass.media)
+
+    constraints {
+        // Media3 brings lifecycle-runtime 2.9, whose lint checks call an API that current lint no longer has
+        // (ObsoleteLintCustomCheck). The app's own lifecycle version fixes that.
+        implementation(libs.androidx.lifecycle.runtime)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

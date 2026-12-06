@@ -27,6 +27,7 @@ import io.github.glacier_jellyfin.androidtv.core.data.media.buildWatchers
 import io.github.glacier_jellyfin.androidtv.core.data.media.forVersion
 import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackRepository
 import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackSource
+import io.github.glacier_jellyfin.androidtv.core.data.playback.PlaybackStop
 import io.github.glacier_jellyfin.androidtv.core.data.settings.RememberedTracks
 import io.github.glacier_jellyfin.androidtv.core.data.settings.ServerPreferencesRepository
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SettingsRepository
@@ -52,6 +53,7 @@ import io.github.glacier_jellyfin.androidtv.player.VersionChooser
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -178,7 +180,11 @@ class DetailViewModel @Inject constructor(
         viewModelScope.launch { playback.stopped.collect(::refresh) }
         // Something else marked watched or not (a movie of this collection, an episode of this show):
         // the page follows. This page's own item it already shows as changed.
-        viewModelScope.launch { repository.playedChanged.collect { id -> if (id != itemId) refresh(id) } }
+        viewModelScope.launch {
+            repository.playedChanged.collect { id ->
+                if (id != itemId) refresh(PlaybackStop(id, positionMs = 0, watched = false))
+            }
+        }
     }
 
     fun load() {
@@ -309,19 +315,19 @@ class DetailViewModel @Inject constructor(
     private var refreshJob: Job? = null
 
     /**
-     * After playback of [stoppedId] stopped: watched state, resume point, episodes and next episode follow,
+     * After playback stopped at [stop]: watched state, resume point, episodes and next episode follow,
      * quietly, without the loading state. A show's pages move to the episode that was playing
      * (or the next one, once it was watched to the end), even when autoplay went on past the opened one.
      */
-    private fun refresh(stoppedId: UUID) {
+    private fun refresh(stop: PlaybackStop) {
         if (_state.value.details == null) return
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             try {
                 var loaded = repository.details(itemId)
                 val target = when (loaded.item.kind) {
-                    ItemKind.Series -> episodeAfter(stoppedId, loaded.item.id)
-                    ItemKind.Episode -> episodeAfter(stoppedId, loaded.seriesId)
+                    ItemKind.Series -> episodeAfter(stop, loaded.item.id)
+                    ItemKind.Episode -> episodeAfter(stop, loaded.seriesId)
                     else -> null
                 }
                 if (loaded.item.kind == ItemKind.Episode && target != null && target.item.id != itemId) {
@@ -565,13 +571,17 @@ class DetailViewModel @Inject constructor(
         _state.update { if (it.season?.id == season.id) it.copy(episodes = episodes, focusEpisode = focus) else it }
     }
 
-    /** The episode of show [seriesId] to show after [stoppedId] played: it, or the next one once watched to the end. */
-    private suspend fun episodeAfter(stoppedId: UUID, seriesId: UUID?): ItemDetails? {
+    /**
+     * The episode of show [seriesId] to show after playback stopped at [stop]: the episode, or the one right after it
+     * once this playback watched it to the end.
+     */
+    private suspend fun episodeAfter(stop: PlaybackStop, seriesId: UUID?): ItemDetails? {
         if (seriesId == null) return null
-        val stopped = repository.details(stoppedId)
+        val stopped = repository.details(stop.itemId)
         if (stopped.item.kind != ItemKind.Episode || stopped.seriesId != seriesId) return null
-        if (!stopped.item.played) return stopped
-        val next = runSuspendCatching { repository.nextEpisode(seriesId) }.getOrNull() ?: return stopped
+        if (!watchedToEnd(stopped.item, stop)) return stopped
+        val next = runSuspendCatching { repository.neighbours(seriesId, stop.itemId) }.getOrNull()?.next
+            ?: return stopped
         return runSuspendCatching { repository.details(next.id) }.getOrDefault(stopped)
     }
 
@@ -601,6 +611,28 @@ class DetailViewModel @Inject constructor(
             current.selection?.let { trackSelections.set(item.id, it) }
         }
         navigate(PlayerRoute(target.id.toString(), fromStart))
+    }
+
+    /** A show's episodes, all seasons but not the specials, in a random order and from the start, over and over. */
+    fun playShuffled() {
+        val item = _state.value.item ?: return
+        if (item.kind != ItemKind.Series) return
+        val seed = Random.nextLong()
+        viewModelScope.launch {
+            val first = runSuspendCatching { repository.shuffledEpisodes(item.id, seed) }
+                .onFailure { Log.w(TAG, "Loading the shuffled episodes failed", it) }
+                .getOrNull()
+                ?.firstOrNull()
+                ?: return@launch
+            navigate(
+                PlayerRoute(
+                    first.id.toString(),
+                    fromStart = true,
+                    queueOf = item.id.toString(),
+                    shuffleSeed = seed,
+                ),
+            )
+        }
     }
 
     /** A show of a collection plays where it stands; with nothing left to watch its page opens. */
@@ -758,7 +790,6 @@ class DetailViewModel @Inject constructor(
         updateItem { it.copy(isFavorite = favorite) }
         viewModelScope.launch {
             runSuspendCatching { repository.setFavorite(item.id, favorite) }
-                .onSuccess { toast(if (favorite) R.string.favorite_added else R.string.favorite_removed) }
                 .onFailure { updateItem { current -> current.copy(isFavorite = !favorite) } }
         }
     }
@@ -783,14 +814,6 @@ class DetailViewModel @Inject constructor(
         viewModelScope.launch {
             runSuspendCatching { repository.setPlayed(item.id, played) }
                 .onSuccess {
-                    toast(
-                        when {
-                            item.kind == ItemKind.Album && played -> R.string.marked_heard
-                            item.kind == ItemKind.Album -> R.string.marked_unheard
-                            played -> R.string.marked_watched
-                            else -> R.string.marked_unwatched
-                        },
-                    )
                     // A whole show or collection changes its episodes or movies too.
                     if (item.kind == ItemKind.Series) reloadShowState(item.id)
                     if (item.kind == ItemKind.Collection) loadCollection(_state.value.details ?: return@onSuccess)
@@ -880,7 +903,6 @@ class DetailViewModel @Inject constructor(
         viewModelScope.launch {
             runSuspendCatching { repository.setPlayed(season.id, played) }
                 .onSuccess {
-                    toast(if (played) R.string.marked_watched else R.string.marked_unwatched)
                     // The show's own seen state follows from its seasons.
                     runSuspendCatching { repository.details(show.id).item.played }
                         .onSuccess { shown -> updateItem { it.copy(played = shown) } }
@@ -925,7 +947,6 @@ class DetailViewModel @Inject constructor(
                     repository.setPlayed(collection.id, played)
                 }
             }
-                .onSuccess { toast(if (played) R.string.marked_watched else R.string.marked_unwatched) }
                 .onFailure { Log.w(TAG, "Marking the collection failed", it) }
             val details = _state.value.details ?: return@launch
             runSuspendCatching {
@@ -938,24 +959,12 @@ class DetailViewModel @Inject constructor(
 
     fun closeTracks() = _state.update { it.copy(trackPanel = null) }
 
-    fun pickTrack(
-        kind: TrackKind,
-        index: Int?,
-        label: String,
-    ) {
+    fun pickTrack(kind: TrackKind, index: Int?) {
         val current = _state.value.selection ?: TrackSelection(null, null)
         val selection = if (kind == TrackKind.Audio) current.copy(audio = index) else current.copy(subtitle = index)
         trackSelections.set(itemId, selection)
         _state.update { it.copy(selection = selection, trackPanel = null) }
         recordTracks(selection)
-        viewModelScope.launch {
-            _events.send(
-                UiEvent.Toast(
-                    if (kind == TrackKind.Audio) R.string.track_audio_set else R.string.track_subtitles_set,
-                    listOf(label),
-                ),
-            )
-        }
     }
 
     /** A pick here, "subtitles off" included, is what the show's next episode starts with, as in the player. */
@@ -972,7 +981,7 @@ class DetailViewModel @Inject constructor(
      * carry over by language, else the file's defaults apply. Subtitles off stay off.
      * The pick holds for the movie, or for every episode of the show.
      */
-    fun pickVersion(id: String, label: String) {
+    fun pickVersion(id: String) {
         val current = _state.value
         val details = current.details ?: return
         val version = details.versions.firstOrNull { it.id == id } ?: return
@@ -994,10 +1003,7 @@ class DetailViewModel @Inject constructor(
         val selection = TrackSelection(audio, subtitle, id)
         trackSelections.set(itemId, selection)
         _state.update { it.copy(details = shown, selection = selection, trackPanel = null) }
-        viewModelScope.launch {
-            versions.remember(details, version)
-            _events.send(UiEvent.Toast(R.string.version_set, listOf(label)))
-        }
+        viewModelScope.launch { versions.remember(details, version) }
     }
 
     fun openEpisode(episode: MediaItem) = navigate(
@@ -1052,4 +1058,17 @@ class DetailViewModel @Inject constructor(
         const val STOP_TIMEOUT_MS = 5_000L
         val PLAYABLE_IN_COLLECTION = setOf(ItemKind.Movie, ItemKind.Series, ItemKind.Episode, ItemKind.MusicVideo)
     }
+}
+
+/**
+ * Whether the playback that ended with [stop] watched [item] to the end: it moved on to the next one, or the server
+ * counts the title watched with no resume point and the playback stopped in its second half. A replay stopped
+ * in its first minutes leaves a watched title without a resume point too.
+ */
+internal fun watchedToEnd(item: MediaItem, stop: PlaybackStop): Boolean {
+    if (stop.watched) return true
+    if (!item.played || item.resumePositionMs != 0L) return false
+    val runtimeMs = item.runtimeMs ?: item.runtimeMinutes?.let { it * 60_000L }
+    if (runtimeMs == null || runtimeMs <= 0) return false
+    return stop.positionMs * 2 >= runtimeMs
 }

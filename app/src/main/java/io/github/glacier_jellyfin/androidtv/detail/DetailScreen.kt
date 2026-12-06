@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -64,6 +66,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
@@ -93,6 +97,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.hasFocusable
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberEdgeSpec
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowFocus
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowPivotSpec
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.music.LocalNowPlaying
 import io.github.glacier_jellyfin.androidtv.music.MINI_PLAYER_TOP
 import io.github.glacier_jellyfin.androidtv.music.MiniPlayer
@@ -109,11 +114,12 @@ import io.github.glacier_jellyfin.androidtv.ui.GridCard
 import io.github.glacier_jellyfin.androidtv.ui.ImagePageGround
 import io.github.glacier_jellyfin.androidtv.ui.LocalCardSizes
 import io.github.glacier_jellyfin.androidtv.ui.MediaRow
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.ProgressBar
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.isInsertedSpecial
 import io.github.glacier_jellyfin.androidtv.ui.qualityText
+import io.github.glacier_jellyfin.androidtv.ui.requestFocusUntilHeld
 import io.github.glacier_jellyfin.androidtv.ui.runtimeText
 import io.github.glacier_jellyfin.androidtv.ui.seasonLabel
 import io.github.glacier_jellyfin.androidtv.ui.yearText
@@ -164,6 +170,9 @@ fun DetailScreen(
 
     val nowPlaying = LocalNowPlaying.current
     val pageFocus = remember { FocusRequester() }
+    // The breadcrumb takes no focus until the page has held it elsewhere, so a default focus lands on Play.
+    // Not saved: a page back from the back stack restores its focus before the breadcrumb may take any.
+    var crumbReady by remember { mutableStateOf(false) }
     val miniFocus = remember { FocusRequester() }
 
     // A locked title asks for its PIN with no details yet: the dialog must stay operable.
@@ -175,8 +184,17 @@ fun DetailScreen(
         ),
     ) {
         // Down from the mini player lands where Up left.
-        Box(Modifier.fillMaxSize().focusRequester(pageFocus).focusRestorer()) {
-            CompositionLocalProvider(LocalMiniPlayerFocus provides miniFocus.takeIf { nowPlaying != null }) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onFocusChanged { if (it.hasFocus) crumbReady = true }
+                .focusRequester(pageFocus)
+                .focusRestorer(),
+        ) {
+            CompositionLocalProvider(
+                LocalMiniPlayerFocus provides miniFocus.takeIf { nowPlaying != null },
+                LocalCrumbFocusable provides crumbReady,
+            ) {
                 when {
                     details == null && state.failed -> ErrorState(onRetry = viewModel::load)
 
@@ -235,6 +253,42 @@ fun DetailScreen(
 /** The mini player of a detail page while music is loaded, for Up from the page's buttons. */
 internal val LocalMiniPlayerFocus = compositionLocalOf<FocusRequester?> { null }
 
+/** Whether the breadcrumb may take focus: not before the page has held focus, so Play is the default. */
+internal val LocalCrumbFocusable = compositionLocalOf { true }
+
+/**
+ * Focuses [region] until [regionHeld] says it has the focus, else [fallback] until [fallbackHeld] does.
+ * The page may be still being built, so the requests go on for a few frames.
+ */
+private suspend fun restoreFocus(
+    region: FocusRequester?,
+    regionHeld: () -> Boolean,
+    fallback: FocusRequester,
+    fallbackHeld: () -> Boolean,
+) {
+    if (region != null && requestFocusUntilHeld(regionHeld, { ignoreErrors { region.requestFocus() } })) return
+    requestFocusUntilHeld(fallbackHeld, { ignoreErrors { fallback.requestFocus() } })
+}
+
+/**
+ * Records [name] through [onRegion] when the focus enters this region while the page is the one shown.
+ * A page being left loses its focused card, and the focus moving on from there is not the user's.
+ * [focused] always tells the region that holds the focus now.
+ */
+private fun Modifier.focusRegion(
+    name: String,
+    lifecycle: Lifecycle,
+    focused: MutableState<String?>,
+    onRegion: (String) -> Unit,
+): Modifier = onFocusChanged {
+    if (it.hasFocus) {
+        focused.value = name
+    } else if (focused.value == name) {
+        focused.value = null
+    }
+    if (it.hasFocus && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onRegion(name)
+}
+
 /** Up from the buttons in this row goes to the [mini] player; focus search does not get there out of the page's list. */
 internal fun Modifier.upTo(mini: FocusRequester?): Modifier = if (mini == null) this else focusProperties { up = mini }
 
@@ -269,6 +323,15 @@ private fun MediaDetail(
     val playFocus = remember { FocusRequester() }
     val crumbFocus = remember { FocusRequester() }
     var initialFocusDone by rememberSaveable(item.id) { mutableStateOf(false) }
+    // A page that is already focused once and is built again comes back from the back stack.
+    val returning = remember(item.id) { initialFocusDone }
+    var lastRegion by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    val focusedRegion = remember { mutableStateOf<String?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val seasonsFocus = remember { FocusRequester() }
+    val episodesFocus = remember { FocusRequester() }
+    val castFocus = remember { FocusRequester() }
+    val similarFocus = remember { FocusRequester() }
     val crumb = listOfNotNull(
         crumbLevel(
             stringResource(if (item.kind == ItemKind.Series) R.string.library_shows else R.string.library_movies),
@@ -283,19 +346,40 @@ private fun MediaDetail(
         }
     }
 
+    // Back on the page: focus goes to the region it was left from.
+    // Not in the header item, which may be scrolled out of the list.
+    LaunchedEffect(item.id) {
+        if (returning) {
+            val name = lastRegion
+            val region = when (name) {
+                "seasons" -> seasonsFocus
+                "episodes" -> episodesFocus
+                "cast" -> castFocus
+                "similar" -> similarFocus
+                else -> null
+            }
+            restoreFocus(
+                region,
+                { focusedRegion.value == name },
+                playFocus,
+                { focusedRegion.value == "header" },
+            )
+        }
+    }
     Box(Modifier.fillMaxSize().background(ImagePageGround)) {
         ScrollingBackdrop(item.backdropUrl, MEDIA_BACKDROP, listState, details.backdropUrls)
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowPivotSpec(listState, HEADER_REGION)) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 item(key = "header") {
                     Column(
-                        Modifier.padding(start = PageEdge.dp, end = PageEdge.dp, top = 130.dp),
+                        Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 130.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         Breadcrumb(
                             crumb,
                             modifier = Modifier.aroundCrumb(LocalMiniPlayerFocus.current, playFocus),
                             lowestFocus = crumbFocus,
+                            focusable = LocalCrumbFocusable.current,
                         )
                         Title(item.title, size = 84, maxWidth = 1180)
                         FactsRow(item, mediaFacts(details), tech = techLine(details))
@@ -303,7 +387,8 @@ private fun MediaDetail(
                         item.overview?.let { Overview(it, maxWidth = 900) }
                         Row(
                             Modifier.padding(top = 10.dp)
-                                .upTo(crumbFocus.takeIf { crumb.hasFocusable }, LocalMiniPlayerFocus.current),
+                                .upTo(crumbFocus.takeIf { crumb.hasFocusable }, LocalMiniPlayerFocus.current)
+                                .focusRegion("header", lifecycle, focusedRegion) { lastRegion = it },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -317,6 +402,13 @@ private fun MediaDetail(
                                 ),
                             )
                             SeenButton(item.played, onClick = viewModel::togglePlayed)
+                            if (item.kind == ItemKind.Series && state.seasons.any { it.number != 0 }) {
+                                ActionButton(
+                                    onClick = viewModel::playShuffled,
+                                    icon = GlacierIcons.Shuffle,
+                                    contentDescription = stringResource(R.string.detail_shuffle_show),
+                                )
+                            }
                             if (details.trailers.any) {
                                 ActionButton(
                                     onClick = viewModel::playTrailer,
@@ -330,15 +422,22 @@ private fun MediaDetail(
                     }
                     // Not while an episode is to take the focus: the first frame must not show Play focused.
                     LaunchedEffect(item.id, state.episodeFocus == null) {
-                        if (!initialFocusDone && state.episodeFocus == null) {
-                            withFrameNanos { }
-                            initialFocusDone = runCatching { playFocus.requestFocus() }.isSuccess
+                        if (!initialFocusDone && !returning && state.episodeFocus == null) {
+                            initialFocusDone = requestFocusUntilHeld(
+                                holds = { focusedRegion.value == "header" },
+                                request = { ignoreErrors { playFocus.requestFocus() } },
+                            )
                         }
                     }
                 }
                 if (item.kind == ItemKind.Series && state.seasons.isNotEmpty()) {
                     item(key = "seasons") {
-                        SeasonChips(state, viewModel)
+                        SeasonChips(
+                            state,
+                            viewModel,
+                            groupFocus = seasonsFocus,
+                            modifier = Modifier.focusRegion("seasons", lifecycle, focusedRegion) { lastRegion = it },
+                        )
                     }
                     item(key = "episodes") {
                         EpisodeRow(
@@ -352,7 +451,9 @@ private fun MediaDetail(
                                 if (focused) initialFocusDone = true
                                 viewModel.episodeFocusTaken()
                             },
-                            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp),
+                            groupFocus = episodesFocus,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
+                                .focusRegion("episodes", lifecycle, focusedRegion) { lastRegion = it },
                         )
                     }
                 }
@@ -361,7 +462,9 @@ private fun MediaDetail(
                         MediaRow(
                             title = stringResource(R.string.detail_cast),
                             gap = LocalCardSizes.current.castGap,
-                            modifier = Modifier.padding(top = FIRST_ROW_TOP.dp),
+                            groupFocus = castFocus,
+                            modifier = Modifier.padding(top = FIRST_ROW_TOP.dp)
+                                .focusRegion("cast", lifecycle, focusedRegion) { lastRegion = it },
                         ) {
                             items(
                                 details.cast,
@@ -376,7 +479,9 @@ private fun MediaDetail(
                         MediaRow(
                             title = stringResource(R.string.detail_similar),
                             bottomPadding = LAST_ROW_BOTTOM,
-                            modifier = Modifier.padding(top = if (details.cast.isEmpty()) FIRST_ROW_TOP.dp else 0.dp),
+                            groupFocus = similarFocus,
+                            modifier = Modifier.padding(top = if (details.cast.isEmpty()) FIRST_ROW_TOP.dp else 0.dp)
+                                .focusRegion("similar", lifecycle, focusedRegion) { lastRegion = it },
                         ) {
                             items(state.similar, key = { it.id }) { similar ->
                                 GridCard(
@@ -410,6 +515,12 @@ private fun EpisodeDetail(
     val playFocus = remember { FocusRequester() }
     val crumbFocus = remember { FocusRequester() }
     var initialFocusDone by rememberSaveable(details.item.id) { mutableStateOf(false) }
+    // A page that is already focused once and is built again comes back from the back stack.
+    val returning = remember(episode.id) { initialFocusDone }
+    var lastRegion by rememberSaveable(episode.id) { mutableStateOf<String?>(null) }
+    val focusedRegion = remember { mutableStateOf<String?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val moreFocus = remember { FocusRequester() }
     val showOpens = viewModel::openShow.takeIf { details.seriesId != null }
     val seasonOpens = viewModel::openSeasonOfEpisode.takeIf { details.seriesId != null && details.seasonId != null }
     val crumb = listOfNotNull(
@@ -420,13 +531,25 @@ private fun EpisodeDetail(
     )
     val locale = LocalConfiguration.current.locales[0]
 
+    // Back on the page: focus goes to the region it was left from.
+    LaunchedEffect(episode.id) {
+        if (returning) {
+            restoreFocus(
+                moreFocus.takeIf { lastRegion == "more" },
+                { focusedRegion.value == "more" },
+                playFocus,
+                { focusedRegion.value == "header" },
+            )
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(ImagePageGround)) {
         ScrollingBackdrop(episode.backdropUrl, EPISODE_BACKDROP, listState)
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRowPivotSpec(listState, HEADER_REGION)) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 item(key = "header") {
                     Row(
-                        Modifier.padding(start = PageEdge.dp, end = PageEdge.dp, top = 126.dp),
+                        Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 126.dp),
                         horizontalArrangement = Arrangement.spacedBy(56.dp),
                     ) {
                         EpisodeStill(episode)
@@ -435,6 +558,7 @@ private fun EpisodeDetail(
                                 crumb,
                                 modifier = Modifier.aroundCrumb(LocalMiniPlayerFocus.current, playFocus),
                                 lowestFocus = crumbFocus,
+                                focusable = LocalCrumbFocusable.current,
                             )
                             Title(episode.title, size = 64, maxWidth = 1000)
                             val aired = details.premiereDate?.format(
@@ -443,9 +567,9 @@ private fun EpisodeDetail(
                             FactsRow(
                                 episode,
                                 listOfNotNull(
+                                    aired,
                                     episode.runtimeMinutes?.takeIf { it > 0 }?.let { runtimeText(it) },
                                     endsAtText(episode),
-                                    aired,
                                 ),
                                 tech = techLine(details),
                                 size = 19,
@@ -463,7 +587,8 @@ private fun EpisodeDetail(
                             }
                             Row(
                                 Modifier.padding(top = 6.dp)
-                                    .upTo(crumbFocus.takeIf { crumb.hasFocusable }, LocalMiniPlayerFocus.current),
+                                    .upTo(crumbFocus.takeIf { crumb.hasFocusable }, LocalMiniPlayerFocus.current)
+                                    .focusRegion("header", lifecycle, focusedRegion) { lastRegion = it },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -482,9 +607,11 @@ private fun EpisodeDetail(
                         }
                     }
                     LaunchedEffect(episode.id) {
-                        if (!initialFocusDone) {
-                            withFrameNanos { }
-                            initialFocusDone = runCatching { playFocus.requestFocus() }.isSuccess
+                        if (!initialFocusDone && !returning) {
+                            initialFocusDone = requestFocusUntilHeld(
+                                holds = { focusedRegion.value == "header" },
+                                request = { ignoreErrors { playFocus.requestFocus() } },
+                            )
                         }
                     }
                 }
@@ -495,7 +622,7 @@ private fun EpisodeDetail(
                             stringResource(R.string.episode_more, seasonLabel(listedSeason)),
                             style = GlacierText.display(28),
                             color = GlacierColors.Ice,
-                            modifier = Modifier.padding(start = PageEdge.dp, top = 44.dp),
+                            modifier = Modifier.padding(start = PAGE_EDGE.dp, top = 44.dp),
                         )
                         EpisodeRow(
                             episodes = state.episodes,
@@ -503,7 +630,9 @@ private fun EpisodeDetail(
                             currentId = episode.id,
                             seasonNumber = state.season?.number,
                             onClick = viewModel::showEpisode,
-                            modifier = Modifier.padding(bottom = 70.dp),
+                            groupFocus = moreFocus,
+                            modifier = Modifier.padding(bottom = 70.dp)
+                                .focusRegion("more", lifecycle, focusedRegion) { lastRegion = it },
                         )
                     }
                 }
@@ -647,7 +776,7 @@ private fun RowScope.TrackChips(
             TrackKind.Audio -> audioFocus
             TrackKind.Subtitles -> subtitleFocus
         }
-        runCatching { focus.requestFocus() }
+        ignoreErrors { focus.requestFocus() }
     }
     ActionDivider()
     val theatrical = stringResource(R.string.version_theatrical)
@@ -744,7 +873,7 @@ private fun TrackSheet(
         subtitle = prefix + " · " + stringResource(R.string.track_next_playback),
         options = options,
         selected = indices.indexOf(current).coerceAtLeast(0),
-        onPick = { i -> viewModel.pickTrack(kind, indices[i], options[i].full) },
+        onPick = { i -> viewModel.pickTrack(kind, indices[i]) },
         onDismiss = viewModel::closeTracks,
     )
 }
@@ -801,7 +930,7 @@ private fun VersionSheet(
         ) + " · " + stringResource(if (show) R.string.version_for_show else R.string.version_for_movie),
         options = rows,
         selected = versions.indexOfFirst { it.id == state.selection?.versionId }.coerceAtLeast(0),
-        onPick = { i -> viewModel.pickVersion(versions[i].id, rows[i].full) },
+        onPick = { i -> viewModel.pickVersion(versions[i].id) },
         onDismiss = viewModel::closeTracks,
     )
 }
@@ -809,12 +938,17 @@ private fun VersionSheet(
 /** Long-running shows have more seasons than fit the width, so the chips scroll. */
 @OptIn(ExperimentalFoundationApi::class) // LocalBringIntoViewSpec
 @Composable
-private fun SeasonChips(state: DetailState, viewModel: DetailViewModel) {
+private fun SeasonChips(
+    state: DetailState,
+    viewModel: DetailViewModel,
+    groupFocus: FocusRequester,
+    modifier: Modifier = Modifier,
+) {
     // One requester per chip: Right/Left entering the row lands on the selected one, and closing the options sheet on the one it was for.
     val chips = remember { mutableMapOf<UUID, FocusRequester>() }
     val scroll = rememberScrollState()
     var activeBounds by remember { mutableStateOf<IntRange?>(null) }
-    val edge = with(LocalDensity.current) { PageEdge.dp.roundToPx() }
+    val edge = with(LocalDensity.current) { PAGE_EDGE.dp.roundToPx() }
     // Show the selected season on arrival, even when it sits far to the right.
     LaunchedEffect(activeBounds, scroll.viewportSize) {
         val bounds = activeBounds ?: return@LaunchedEffect
@@ -836,21 +970,22 @@ private fun SeasonChips(state: DetailState, viewModel: DetailViewModel) {
             restoreTarget = sheetWas
             sheetWas = null
             withFrameNanos { }
-            runCatching { chip.requestFocus() }
+            ignoreErrors { chip.requestFocus() }
             restoreTarget = null
         }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberEdgeSpec(PageEdge)) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberEdgeSpec(PAGE_EDGE)) {
         Row(
-            Modifier
+            modifier
                 .padding(top = 54.dp, bottom = 20.dp)
+                .focusRequester(groupFocus)
                 .focusProperties {
                     onEnter =
                         { (restoreTarget ?: state.season?.id)?.let { id -> chips[id]?.requestFocus() } }
                 }
                 .focusGroup()
                 .horizontalScroll(scroll)
-                .padding(horizontal = PageEdge.dp),
+                .padding(horizontal = PAGE_EDGE.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             state.seasons.forEach { season ->
@@ -931,6 +1066,7 @@ private fun EpisodeRow(
     /** An episode to take the focus once, as soon as its card is there; [onAutoFocused] tells whether it did. */
     autoFocus: UUID? = null,
     onAutoFocused: (Boolean) -> Unit = {},
+    groupFocus: FocusRequester? = null,
 ) {
     val rowState = rememberLazyListState()
     val target = remember { FocusRequester() }
@@ -954,7 +1090,9 @@ private fun EpisodeRow(
         rowState.scrollToItem((if (remembered >= 0) remembered else focusIndex).coerceIn(0, episodes.lastIndex))
         if (autoFocus != null) {
             withFrameNanos { }
-            onAutoFocused(wanted != null && wanted == focusIndex && runCatching { target.requestFocus() }.isSuccess)
+            onAutoFocused(
+                wanted != null && wanted == focusIndex && runCatching { target.requestFocus() }.getOrDefault(false),
+            )
         }
     }
     MediaRow(
@@ -964,6 +1102,7 @@ private fun EpisodeRow(
         bottomPadding = 0,
         focus = focus,
         entry = target,
+        groupFocus = groupFocus,
         modifier = modifier,
     ) {
         itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
@@ -1083,7 +1222,7 @@ private fun techLine(details: ItemDetails): String? = qualityText(details.item.q
 @Composable
 internal fun ErrorState(onRetry: () -> Unit) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { ignoreErrors { focus.requestFocus() } }
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -95,7 +95,7 @@ data class PhotoInfoState(
 @HiltViewModel
 class PhotoViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
     private val repository: FolderRepository,
     private val settings: SettingsRepository,
     private val geocoder: PhotoGeocoder,
@@ -278,7 +278,6 @@ class PhotoViewModel @Inject constructor(
         deleteJob = viewModelScope.launch {
             runSuspendCatching { repository.delete(item.id) }
                 .onSuccess {
-                    _events.send(UiEvent.Toast(R.string.photo_deleted, listOf(item.name)))
                     // Returning to the folder clears this view model and cancels its requests.
                     if (wasLast) _state.update { it.copy(closed = true) }
                 }

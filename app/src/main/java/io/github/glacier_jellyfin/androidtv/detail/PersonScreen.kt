@@ -72,6 +72,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowPivotSpec
 import io.github.glacier_jellyfin.androidtv.core.jellyfin.runSuspendCatching
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.navigation.PersonRoute
 import io.github.glacier_jellyfin.androidtv.navigation.SearchRoute
 import io.github.glacier_jellyfin.androidtv.navigation.SeerrRoute
@@ -82,10 +83,11 @@ import io.github.glacier_jellyfin.androidtv.ui.Artwork
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
 import io.github.glacier_jellyfin.androidtv.ui.DetailBackdrop
 import io.github.glacier_jellyfin.androidtv.ui.FactBadge
+import io.github.glacier_jellyfin.androidtv.ui.FactsLine
 import io.github.glacier_jellyfin.androidtv.ui.GridCard
 import io.github.glacier_jellyfin.androidtv.ui.ImagePageGround
 import io.github.glacier_jellyfin.androidtv.ui.MediaRow
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.PosterCard
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.yearText
@@ -190,11 +192,6 @@ class PersonViewModel @Inject constructor(
         _state.update { it.copy(person = person.copy(isFavorite = favorite)) }
         viewModelScope.launch {
             runSuspendCatching { repository.setFavorite(id, favorite) }
-                .onSuccess {
-                    _events.send(
-                        UiEvent.Toast(if (favorite) R.string.favorite_added else R.string.favorite_removed),
-                    )
-                }
                 .onFailure { _state.update { it.copy(person = it.person?.copy(isFavorite = !favorite)) } }
         }
     }
@@ -234,7 +231,7 @@ fun PersonScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: PersonViewMo
     LaunchedEffect(Unit) {
         if (!initialFocusDone || lastOpened == null) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { titleFocus.requestFocus() }
+        ignoreErrors { titleFocus.requestFocus() }
     }
 
     // A loader covers the page: the remote must not reach the navigation or anything else behind it.
@@ -267,7 +264,7 @@ fun PersonScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: PersonViewMo
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         item(key = "header") {
                             Row(
-                                Modifier.padding(start = PageEdge.dp, end = PageEdge.dp, top = 132.dp),
+                                Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 132.dp),
                                 horizontalArrangement = Arrangement.spacedBy(64.dp),
                             ) {
                                 Portrait(person)
@@ -345,7 +342,7 @@ fun PersonScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: PersonViewMo
                             LaunchedEffect(person.id, person.name) {
                                 if (initialFocusDone) return@LaunchedEffect
                                 withFrameNanos { }
-                                initialFocusDone = runCatching { favoriteFocus.requestFocus() }.isSuccess
+                                initialFocusDone = runCatching { favoriteFocus.requestFocus() }.getOrDefault(false)
                             }
                         }
                         if (person.credits.isNotEmpty() || state.seerrCredits.isNotEmpty()) {
@@ -458,7 +455,7 @@ private fun PersonFacts(person: PersonDetails) {
             person.birthplace,
             count.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.person_titles, it, it) },
         )
-        Text(facts.joinToString("  ·  "), style = GlacierText.body(20), color = GlacierColors.Mist)
+        FactsLine(facts)
         if (person.isFavorite) FactBadge(stringResource(R.string.favorite_tag), accent.copy(alpha = 0.45f), 16, accent)
     }
 }

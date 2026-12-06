@@ -12,7 +12,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.core.data.media.DetailRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemDetails
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
@@ -132,8 +131,8 @@ class TrailerViewModel @Inject constructor(
     private val _progress = MutableStateFlow(TrailerProgress())
     val progress: StateFlow<TrailerProgress> = _progress.asStateFlow()
 
-    private val _youTube = Channel<YouTubeCommand>(Channel.BUFFERED)
-    val youTubeCommands = _youTube.receiveAsFlow()
+    private val youTubeChannel = Channel<YouTubeCommand>(Channel.BUFFERED)
+    val youTubeCommands = youTubeChannel.receiveAsFlow()
 
     /** Fires when the screen should close. */
     private val _finished = Channel<Unit>(Channel.CONFLATED)
@@ -386,7 +385,7 @@ class TrailerViewModel @Inject constructor(
         val playing = !state.playWhenReady
         state.player?.let { if (playing) it.play() else it.pause() }
         if (state.current is YouTubeTrailer) {
-            _youTube.trySend(if (playing) YouTubeCommand.Play else YouTubeCommand.Pause)
+            youTubeChannel.trySend(if (playing) YouTubeCommand.Play else YouTubeCommand.Pause)
             _state.update { it.copy(playWhenReady = playing) }
         }
     }
@@ -403,7 +402,7 @@ class TrailerViewModel @Inject constructor(
         subtitlePreference = choice
         _state.update { it.copy(subtitle = language, subtitlesOpen = false) }
         _state.value.player?.let { applySubtitles(it, choice) }
-        if (_state.value.current is YouTubeTrailer) _youTube.trySend(YouTubeCommand.Subtitles(choice))
+        if (_state.value.current is YouTubeTrailer) youTubeChannel.trySend(YouTubeCommand.Subtitles(choice))
         viewModelScope.launch { settings.updatePlayback { it.copy(trailerSubtitles = choice) } }
     }
 
@@ -419,7 +418,7 @@ class TrailerViewModel @Inject constructor(
         if (!state.playWhenReady || state.ended) return
         state.player?.pause()
         if (state.current is YouTubeTrailer) {
-            _youTube.trySend(YouTubeCommand.Pause)
+            youTubeChannel.trySend(YouTubeCommand.Pause)
             _state.update { it.copy(playWhenReady = false) }
         }
     }
@@ -436,7 +435,7 @@ class TrailerViewModel @Inject constructor(
         if (state.current is YouTubeTrailer) {
             seekTarget = target
             seekStartedAt = System.currentTimeMillis()
-            _youTube.trySend(YouTubeCommand.SeekTo(target))
+            youTubeChannel.trySend(YouTubeCommand.SeekTo(target))
         }
         _progress.update { it.copy(positionMs = target) }
     }
@@ -470,11 +469,6 @@ class TrailerViewModel @Inject constructor(
         setFavorite(favorite)
         viewModelScope.launch {
             runSuspendCatching { repository.setFavorite(details.item.id, favorite) }
-                .onSuccess {
-                    _events.send(
-                        UiEvent.Toast(if (favorite) R.string.favorite_added else R.string.favorite_removed),
-                    )
-                }
                 .onFailure { setFavorite(!favorite) }
         }
     }

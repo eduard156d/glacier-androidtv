@@ -65,16 +65,18 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierText
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalAccent
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillShape
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowPivotSpec
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.parental.showsLock
 import io.github.glacier_jellyfin.androidtv.ui.Artwork
 import io.github.glacier_jellyfin.androidtv.ui.CardShape
 import io.github.glacier_jellyfin.androidtv.ui.ContinueCard
 import io.github.glacier_jellyfin.androidtv.ui.DetailBackdrop
 import io.github.glacier_jellyfin.androidtv.ui.FactBadge
+import io.github.glacier_jellyfin.androidtv.ui.FactsLine
 import io.github.glacier_jellyfin.androidtv.ui.GridCard
 import io.github.glacier_jellyfin.androidtv.ui.ImagePageGround
 import io.github.glacier_jellyfin.androidtv.ui.MediaRow
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.ProgressBar
 import io.github.glacier_jellyfin.androidtv.ui.ratingText
 import io.github.glacier_jellyfin.androidtv.ui.runtimeText
@@ -131,7 +133,7 @@ fun CollectionDetail(
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 item(key = "header") {
                     Row(
-                        Modifier.padding(start = PageEdge.dp, end = PageEdge.dp, top = 146.dp),
+                        Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 146.dp),
                         horizontalArrangement = Arrangement.spacedBy(60.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -277,7 +279,7 @@ fun CollectionDetail(
                     LaunchedEffect(collection.id, playable) {
                         if (focusedFor.value == playable) return@LaunchedEffect
                         withFrameNanos { }
-                        if (!keyPressed) runCatching { playFocus.requestFocus() }
+                        if (!keyPressed) ignoreErrors { playFocus.requestFocus() }
                         focusedFor.value = playable
                     }
                 }
@@ -344,13 +346,7 @@ private fun CollectionFacts(collection: MediaItem, items: List<MediaItem>) {
         }
         val genres = items.flatMap { it.genres }.distinct().take(3).joinToString(" · ").ifEmpty { null }
         val facts = listOfNotNull(span, minutes.takeIf { it > 0 }?.let { runtimeText(it) }, genres)
-        if (facts.isNotEmpty()) {
-            Text(
-                facts.joinToString("  ·  "),
-                style = GlacierText.body(20),
-                color = GlacierColors.Mist,
-            )
-        }
+        FactsLine(facts)
         if (collection.isFavorite) {
             FactBadge(
                 stringResource(R.string.favorite_tag),

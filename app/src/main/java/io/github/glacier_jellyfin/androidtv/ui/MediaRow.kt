@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierColors
@@ -29,7 +30,11 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberingFocus
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rowFocus
 
 /** Left and right page margin of rows. */
-const val PageEdge = 80
+const val PAGE_EDGE = 80
+
+/** Attaches [requester] when there is one. */
+private fun Modifier.focusRequesterIfAny(requester: FocusRequester?): Modifier =
+    if (requester == null) this else focusRequester(requester)
 
 /** A titled row of cards that scrolls sideways, as on the home and detail pages. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -46,6 +51,8 @@ fun MediaRow(
     focus: RowFocus = rememberRowFocus(),
     /** Where the first entry lands instead of the first card. */
     entry: FocusRequester? = null,
+    /** Focuses the row as a group, so the focus lands where the row remembers it. */
+    groupFocus: FocusRequester? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // The row's 26px vertical content padding leaves room for focus scale and ring;
@@ -58,7 +65,7 @@ fun MediaRow(
     ) {
         if (title != null) {
             Row(
-                Modifier.padding(start = PageEdge.dp, end = PageEdge.dp),
+                Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -81,10 +88,10 @@ fun MediaRow(
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberCardPivotSpec()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = PageEdge.dp, vertical = 26.dp),
+                contentPadding = PaddingValues(horizontal = PAGE_EDGE.dp, vertical = 26.dp),
                 horizontalArrangement = Arrangement.spacedBy(gap.dp),
                 state = state,
-                modifier = Modifier.offset(y = (-8).dp).rowFocus(focus, entry),
+                modifier = Modifier.offset(y = (-8).dp).focusRequesterIfAny(groupFocus).rowFocus(focus, entry),
                 content = { rememberingFocus(focus).content() },
             )
         }

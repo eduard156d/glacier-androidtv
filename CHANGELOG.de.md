@@ -7,8 +7,28 @@ these subsections in this order: `### Neu`, `### Verbessert`, `### Behoben`,
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-03
+
+### Neu
+- Untertitel-Zeitversatz im Player: Untertitel lassen sich in Schritten von 0,1 s früher oder später setzen. Glacier merkt sich den Versatz für jede Datei und jede Untertitelspur. Eingebrannte Untertitel lassen sich nicht verschieben
+- Ein Zufallsknopf auf Serienseiten spielt alle Folgen aller Staffeln in zufälliger Reihenfolge und hört nicht auf. Specials bleiben außen vor
+
+### Verbessert
+- Die Folgendetails zeigen zuerst das Ausstrahlungsdatum, dann die Laufzeit und die Endzeit
+- Hintergrundbilder auf Detailseiten und im Spotlight zeigen jetzt das ganze Bild. Es passt sich der Höhe an und blendet zum Text hin weich aus
+- Weniger Meldungen: Tonspur- und Untertitelwahl, Favoriten, Gesehen-Markierungen und andere Aktionen mit sichtbarem Ergebnis zeigen keinen Hinweis mehr
+- Die Punkte zwischen den Ebenen über einem Titel haben jetzt dieselbe Farbe wie die Ebenen
+
 ### Behoben
+- Beim Öffnen eines Titels liegt der Fokus wieder auf den Abspielknöpfen statt auf dem Pfad über dem Titel
+- Zurück auf der Seite eines Titels liegt der Fokus wieder auf der Folge, Person oder dem Titel, von dem es weiterging
 - In einem weitergescrollten Foto- und Videoordner scheinen Pfad, Titel und Werkzeugleiste nicht mehr durch die Navigationsleiste
+- Folgen ohne Metadaten wiederholen in ihrem Titel nicht mehr den Seriennamen und die Folgennummer
+- In Sprachen mit Schreibrichtung von rechts nach links läuft die Faktenzeile unter Titeln jetzt von rechts nach links
+- Bei Schreibrichtung von rechts nach links stehen die Jahre einer Serie auf ihrer Seite jetzt in derselben Reihenfolge wie überall sonst
+- Die Karte „Als Nächstes“ verdeckt keine Szene nach dem Abspann mehr. Ein Abspann, den der Server bis zum Dateiende markiert, endet jetzt am nächsten Kapitel
+- Nach unten auf der Karte „Als Nächstes“ oder einem Überspringen-Knopf im Player springt jetzt auf die Zeitleiste statt auf den Play-Button
+- Zurück nach dem erneuten Abspielen einer gesehenen Folge zeigt nicht mehr eine andere Folge der Serie
 
 ## [0.11.0] - 2026-11-28
 

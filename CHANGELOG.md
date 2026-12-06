@@ -22,8 +22,28 @@ collapsed block, and the app shows it when its language is German or Spanish.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-03
+
+### New
+- Subtitle timing in the player: move subtitles earlier or later in steps of 0.1 s. Glacier remembers the timing for each file and subtitle track. Burned-in subtitles cannot be moved
+- A shuffle button on series pages plays all episodes of every season in random order and keeps going. Specials are left out
+
+### Improved
+- Episode details show the air date first, then the runtime and the end time
+- Backdrops on detail pages and in the spotlight now show the whole picture. It is fitted to the height and fades out softly towards the text
+- Fewer notices: picking audio or subtitles, favorites, watched marks and other actions with a visible result no longer show a toast
+- The dots between the levels above a title now have the same color as the levels
+
 ### Fixed
+- Opening a title puts the focus on its play buttons again, not on the breadcrumb above the title
+- Going back to a title's page puts the focus back on the episode, person or title it was left from
 - In a scrolled photo and video folder, the breadcrumb, title and toolbar no longer show through the navigation bar
+- Episodes without metadata no longer repeat the series name and episode number in their title
+- In right-to-left languages, the facts line under titles now reads from right to left
+- In a right-to-left layout, a show's years now read in the same order on its page and everywhere else
+- The "Up next" card no longer covers a scene after the credits. Credits that a server marks up to the end of the file now end at the next chapter
+- Down on the "Up next" card or a skip button in the player now moves to the timeline instead of the play button
+- Going back after replaying a watched episode no longer shows a different episode of the show
 
 ## [0.11.0] - 2026-11-28
 

@@ -96,6 +96,16 @@ data class PlaybackSubtitle(
     val url: String?,
 )
 
+/**
+ * A title's playback stopped at [positionMs]. [watched] when it was counted as watched anyway
+ * (moving on to the next one).
+ */
+data class PlaybackStop(
+    val itemId: UUID,
+    val positionMs: Long,
+    val watched: Boolean,
+)
+
 /** Everything the player needs to open a stream and report back on it. */
 data class PlaybackSource(
     val itemId: UUID,
@@ -251,7 +261,7 @@ class PlaybackRepository @Inject constructor(
     /** Reports must outlive the player screen: "stopped" is sent while it closes. */
     private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _stopped = MutableSharedFlow<UUID>(extraBufferCapacity = 8)
+    private val _stopped = MutableSharedFlow<PlaybackStop>(extraBufferCapacity = 8)
 
     private data class OpenKey(
         val itemId: UUID,
@@ -269,10 +279,10 @@ class PlaybackRepository @Inject constructor(
     private var patient: Pair<ApiClient, ApiClient>? = null
 
     /**
-     * A title whose "stopped" report reached the server: resume points and watched state changed.
-     * Live TV channels have neither, so they never show up here.
+     * A title whose "stopped" report reached the server, and where it stopped: resume points and watched state
+     * changed. Live TV channels have neither, so they never show up here.
      */
-    val stopped: SharedFlow<UUID> = _stopped.asSharedFlow()
+    val stopped: SharedFlow<PlaybackStop> = _stopped.asSharedFlow()
 
     /**
      * What the server may send this device, after the [playback] settings
@@ -1335,7 +1345,12 @@ class PlaybackRepository @Inject constructor(
         positionMs: Long,
         failed: Boolean = false,
         watched: Boolean = false,
-    ) = report("stopped", onDone = { if (!source.live) _stopped.tryEmit(source.itemId) }) {
+    ) = report(
+        "stopped",
+        onDone = {
+            if (!source.live) _stopped.tryEmit(PlaybackStop(source.itemId, positionMs, watched))
+        },
+    ) {
         sendStopped(source, positionMs, failed, watched)
     }.also { endTierJobs(source) }
 
@@ -1429,11 +1444,11 @@ class PlaybackRepository @Inject constructor(
 
         const val TIER_TIMEOUT_MS = 10_000
 
-        val SUBTITLES_GROUP = Regex(",SUBTITLES=\"[^\"]*\"")
+        val SUBTITLES_GROUP = Regex(""",SUBTITLES="[^"]*"""")
         val BANDWIDTH = Regex("[:,]BANDWIDTH=(\\d+)")
         val RESOLUTION = Regex("RESOLUTION=([0-9x]+)")
         val PLAY_SESSION = Regex("[?&]PlaySessionId=([^&]+)", RegexOption.IGNORE_CASE)
-        val CODECS = Regex("CODECS=\"([^\"]*)\"")
+        val CODECS = Regex("""CODECS="([^"]*)"""")
         val VIDEO_BITRATE = Regex("[?&]VideoBitrate=(\\d+)", RegexOption.IGNORE_CASE)
 
         /** A read of the test download that waits longer than this ends it, with what moved so far. */

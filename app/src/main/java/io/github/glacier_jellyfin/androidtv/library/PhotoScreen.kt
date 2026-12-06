@@ -104,11 +104,12 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
 import io.github.glacier_jellyfin.androidtv.core.designsystem.endKey
 import io.github.glacier_jellyfin.androidtv.core.designsystem.startKey
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.player.ControlButton
 import io.github.glacier_jellyfin.androidtv.ui.BlurHashCache
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.blurHashComponents
 import io.github.glacier_jellyfin.androidtv.ui.blurHashSize
@@ -172,7 +173,7 @@ fun PhotoScreen(
     LaunchedEffect(controlsVisible, modalOpen) {
         if (!modalOpen) {
             withFrameNanos { }
-            runCatching { (if (controlsVisible) restoreFocus else focus).requestFocus() }
+            ignoreErrors { (if (controlsVisible) restoreFocus else focus).requestFocus() }
         }
     }
     // A slideshow or a video runs on its own: the TV must not dim or start its screensaver meanwhile.
@@ -429,7 +430,7 @@ fun PhotoScreen(
                             Modifier
                         },
                     )
-                    .padding(start = PageEdge.dp, end = PageEdge.dp, top = 120.dp, bottom = 56.dp),
+                    .padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 120.dp, bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 location?.let {
@@ -479,7 +480,7 @@ fun PhotoScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(end = PageEdge.dp, top = 90.dp, bottom = 56.dp),
+                    .padding(end = PAGE_EDGE.dp, top = 90.dp, bottom = 56.dp),
                 contentAlignment = Alignment.BottomEnd,
             ) {
                 ViewerHints(state, playing)
@@ -491,7 +492,7 @@ fun PhotoScreen(
             visible = (overlay || controlsVisible) && state.media.size > 1 && !modalOpen,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = PageEdge.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = PAGE_EDGE.dp),
         ) {
             // "3 / 7" reads left to right in every language.
             LeftToRight {

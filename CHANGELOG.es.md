@@ -8,8 +8,28 @@ only in English.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-03
+
+### Novedades
+- Sincronización de subtítulos en el reproductor: mueve los subtítulos antes o después en pasos de 0,1 s. Glacier recuerda el ajuste para cada archivo y cada pista de subtítulos. Los subtítulos incrustados no se pueden mover
+- Un botón aleatorio en las páginas de series reproduce todos los episodios de todas las temporadas en orden aleatorio y sigue sin parar. Los especiales quedan fuera
+
+### Mejoras
+- Los detalles del episodio muestran primero la fecha de emisión, luego la duración y la hora de finalización
+- Los fondos de las páginas de detalle y del destacado ahora muestran la imagen completa. Se ajusta a la altura y se desvanece suavemente hacia el texto
+- Menos avisos: elegir audio o subtítulos, los favoritos, las marcas de visto y otras acciones con resultado visible ya no muestran ningún aviso
+- Los puntos entre los niveles sobre un título ahora tienen el mismo color que los niveles
+
 ### Correcciones
+- Al abrir un título, el foco vuelve a los botones de reproducción y no a la ruta sobre el título
+- Al volver a la página de un título, el foco vuelve al episodio, la persona o el título desde el que se salió
 - En una carpeta de fotos y vídeos desplazada hacia abajo, la ruta, el título y la barra de herramientas ya no se ven a través de la barra de navegación
+- Los episodios sin metadatos ya no repiten el nombre de la serie y el número del episodio en su título
+- En idiomas de derecha a izquierda, la línea de datos bajo los títulos ahora se lee de derecha a izquierda
+- Con escritura de derecha a izquierda, los años de una serie aparecen ahora en su página en el mismo orden que en el resto de la app
+- La tarjeta «A continuación» ya no tapa una escena después de los créditos. Los créditos que un servidor marca hasta el final del archivo ahora terminan en el siguiente capítulo
+- Abajo en la tarjeta «A continuación» o en un botón de saltar del reproductor ahora va a la línea de tiempo en lugar del botón de reproducir
+- Al volver tras reproducir de nuevo un episodio visto, ya no se muestra otro episodio de la serie
 
 ## [0.11.0] - 2026-11-28
 

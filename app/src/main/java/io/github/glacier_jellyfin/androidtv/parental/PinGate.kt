@@ -24,6 +24,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.ModalSheet
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PinDots
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PinKey
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PinWheel
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.ui.TvPlatform
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import java.util.UUID
@@ -105,14 +106,8 @@ class PinGate(
                 PinOutcome.Unlocked -> {
                     when (val reason = typed.reason) {
                         PinReason.Settings -> parental.unlockSettings()
-
                         is PinReason.Title -> parental.unlock(reason.itemId)
-
-                        PinReason.Remove -> {
-                            parental.removePin()
-                            toast(UiEvent.Toast(R.string.pin_removed))
-                        }
-
+                        PinReason.Remove -> parental.removePin()
                         PinReason.Change, PinReason.Create -> Unit
                     }
                     finish()
@@ -122,7 +117,6 @@ class PinGate(
                     parental.setPin(outcome.pin)
                     // Setting the PIN proves who is at the remote, like entering it would.
                     parental.unlockSettings()
-                    toast(UiEvent.Toast(R.string.pin_saved))
                     finish()
                 }
             }
@@ -195,7 +189,7 @@ fun PinDialog(
         PinDots(filled = prompt.digits.length)
         val padFocus = remember { FocusRequester() }
         PinEntry(prompt.digits.length, onKey, padFocus)
-        LaunchedEffect(Unit) { runCatching { padFocus.requestFocus() } }
+        LaunchedEffect(Unit) { ignoreErrors { padFocus.requestFocus() } }
     }
 }
 

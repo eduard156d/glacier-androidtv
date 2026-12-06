@@ -118,11 +118,12 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.MarqueeText
 import io.github.glacier_jellyfin.androidtv.core.designsystem.OptionsPanel
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillShape
-import io.github.glacier_jellyfin.androidtv.core.designsystem.RowPivot
+import io.github.glacier_jellyfin.androidtv.core.designsystem.ROW_PIVOT
 import io.github.glacier_jellyfin.androidtv.core.designsystem.SpinningDiamond
 import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
 import io.github.glacier_jellyfin.androidtv.core.designsystem.focusFrame
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberEdgeSpec
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.core.player.BackdropFrame
 import io.github.glacier_jellyfin.androidtv.core.player.BackdropGeometry
 import io.github.glacier_jellyfin.androidtv.detail.crumbLevel
@@ -137,7 +138,7 @@ import io.github.glacier_jellyfin.androidtv.ui.ContinueCard
 import io.github.glacier_jellyfin.androidtv.ui.FilterChip
 import io.github.glacier_jellyfin.androidtv.ui.HoldOkMark
 import io.github.glacier_jellyfin.androidtv.ui.LocalCardSizes
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.VideoBadge
 import io.github.glacier_jellyfin.androidtv.ui.runtimeText
@@ -192,7 +193,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
         openedMenu = state.menu
         if (state.menu == null && closed != null) {
             withFrameNanos { }
-            runCatching { menuButtons.getValue(closed).requestFocus() }
+            ignoreErrors { menuButtons.getValue(closed).requestFocus() }
         }
     }
     // Subfolders in the profile's order like the media below them.
@@ -207,7 +208,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
             // Scrolled away, the toolbar is not composed and cannot take the focus yet.
             if (!gallery) gridState.scrollToItem(0)
             withFrameNanos { }
-            runCatching { activeView.requestFocus() }
+            ignoreErrors { activeView.requestFocus() }
         }
     }
     // Also after the reload on coming back: the card of what the photo viewer showed last, or the nearest one left.
@@ -230,7 +231,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
         if (!focus(lastFocus) && !focus(content.folders.firstOrNull()?.id?.toString()) &&
             !runCatching { activeView.requestFocus() }.getOrDefault(false)
         ) {
-            runCatching { pageFocus.requestFocus() }
+            ignoreErrors { pageFocus.requestFocus() }
         }
     }
     // Back from a card's options (or from the delete question): the focus lands on the card again. After a delete
@@ -246,7 +247,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
         optionsOpened = false
         if (state.refocus != null) return@LaunchedEffect
         withFrameNanos { }
-        lastFocus?.let { requesters[it] }?.let { runCatching { it.requestFocus() } }
+        lastFocus?.let { requesters[it] }?.let { ignoreErrors { it.requestFocus() } }
     }
     // Switched between grid and gallery in its dropdown: the new view starts at its top, with the
     // focus back on the dropdown's button, as after any other dropdown.
@@ -256,7 +257,7 @@ fun FolderScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: FolderViewMo
         shownView = settings.view
         if (!gallery) gridState.scrollToItem(0)
         withFrameNanos { }
-        runCatching { menuButtons.getValue(FolderMenu.View).requestFocus() }
+        ignoreErrors { menuButtons.getValue(FolderMenu.View).requestFocus() }
     }
     val title = viewModel.title ?: stringResource(LibraryKind.HomeVideos.title)
 
@@ -500,8 +501,8 @@ private fun GridLayout(
                 state = gridState,
                 columns = GridCells.FixedSize(sizes.continueWidth.dp),
                 contentPadding = PaddingValues(
-                    start = PageEdge.dp,
-                    end = if (showRail) 22.dp else PageEdge.dp,
+                    start = PAGE_EDGE.dp,
+                    end = if (showRail) 22.dp else PAGE_EDGE.dp,
                     top = 150.dp,
                     bottom = 120.dp,
                 ),
@@ -587,7 +588,7 @@ private fun GridLayout(
                             gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstMedia + index }
                                 ?: return@launch
                         val top = row.offset.y - gridState.layoutInfo.viewportStartOffset
-                        gridState.scrollBy(top - with(density) { RowPivot.dp.toPx() })
+                        gridState.scrollBy(top - with(density) { ROW_PIVOT.dp.toPx() })
                     }
                 },
                 // Left lands on the card the letter jumped to, not the geometrically nearest one.
@@ -723,7 +724,7 @@ private fun GalleryLayout(
         val below = with(density) { rowHeight.toDp() } + PICTURE_GAP.dp
         // Measure the final preview area so the video effect doesn't have to follow the entrance animation.
         val frame = with(density) {
-            val width = constraints.maxWidth - 2 * PageEdge.dp.roundToPx()
+            val width = constraints.maxWidth - 2 * PAGE_EDGE.dp.roundToPx()
             val height = constraints.maxHeight - PICTURE_TOP.dp.roundToPx() - below.roundToPx()
             if (rowHeight > 0 && width > 0 && height > 0) BackdropFrame(width, height) else null
         }.takeIf { blurredBackground }
@@ -740,8 +741,8 @@ private fun GalleryLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = PageEdge.dp * front,
-                    end = PageEdge.dp * front,
+                    start = PAGE_EDGE.dp * front,
+                    end = PAGE_EDGE.dp * front,
                     top = PICTURE_TOP.dp * front,
                     bottom = below * front,
                 )
@@ -761,7 +762,7 @@ private fun GalleryLayout(
                     .fillMaxWidth()
                     .graphicsLayer { alpha = 1f - front }
                     .verticalScroll(rememberScrollState())
-                    .padding(start = PageEdge.dp, end = PageEdge.dp, top = 150.dp, bottom = 24.dp),
+                    .padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 150.dp, bottom = 24.dp),
             ) {
                 Box(Modifier.padding(bottom = 24.dp)) { header() }
                 Box(Modifier.padding(bottom = 34.dp)) { toolbar() }
@@ -806,7 +807,7 @@ private fun GalleryLayout(
                     preview?.let {
                         Caption(
                             it,
-                            Modifier.graphicsLayer { alpha = front }.padding(horizontal = PageEdge.dp),
+                            Modifier.graphicsLayer { alpha = front }.padding(horizontal = PAGE_EDGE.dp),
                         )
                     }
                     sections.forEach { section ->
@@ -848,10 +849,10 @@ private fun Strip(
     remembered: (String) -> Modifier,
 ) {
     Column {
-        if (labelled) SectionHeading(stringResource(section.kind.label), Modifier.padding(start = PageEdge.dp))
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberEdgeSpec(PageEdge)) {
+        if (labelled) SectionHeading(stringResource(section.kind.label), Modifier.padding(start = PAGE_EDGE.dp))
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberEdgeSpec(PAGE_EDGE)) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = PageEdge.dp),
+                contentPadding = PaddingValues(horizontal = PAGE_EDGE.dp),
                 horizontalArrangement = Arrangement.spacedBy(STRIP_GAP.dp),
                 modifier = Modifier.focusRestorer(),
             ) {
@@ -1243,7 +1244,7 @@ private fun Message(
     onClick: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
-    if (button != null) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    if (button != null) LaunchedEffect(Unit) { ignoreErrors { focus.requestFocus() } }
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,

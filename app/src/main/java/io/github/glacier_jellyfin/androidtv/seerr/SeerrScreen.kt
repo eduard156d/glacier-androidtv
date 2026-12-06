@@ -60,6 +60,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowFocus
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowPivotSpec
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberingFocus
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rowFocus
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.detail.CastCard
 import io.github.glacier_jellyfin.androidtv.detail.ErrorState
 import io.github.glacier_jellyfin.androidtv.detail.HEADER_REGION
@@ -69,11 +70,12 @@ import io.github.glacier_jellyfin.androidtv.detail.Title
 import io.github.glacier_jellyfin.androidtv.detail.crumbLevel
 import io.github.glacier_jellyfin.androidtv.ui.CollectEvents
 import io.github.glacier_jellyfin.androidtv.ui.FactBadge
+import io.github.glacier_jellyfin.androidtv.ui.FactsLine
 import io.github.glacier_jellyfin.androidtv.ui.FilterChip
 import io.github.glacier_jellyfin.androidtv.ui.ImagePageGround
 import io.github.glacier_jellyfin.androidtv.ui.LocalCardSizes
 import io.github.glacier_jellyfin.androidtv.ui.MediaRow
-import io.github.glacier_jellyfin.androidtv.ui.PageEdge
+import io.github.glacier_jellyfin.androidtv.ui.PAGE_EDGE
 import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import io.github.glacier_jellyfin.androidtv.ui.ratingText
 import io.github.glacier_jellyfin.androidtv.ui.runtimeText
@@ -120,7 +122,7 @@ private fun Page(
     LaunchedEffect(Unit) {
         if (focusedFor != focusKey || lastPerson == null) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { personFocus.requestFocus() }
+        ignoreErrors { personFocus.requestFocus() }
     }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize().background(ImagePageGround)) {
@@ -129,7 +131,7 @@ private fun Page(
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().focusRequester(pageFocus)) {
                 item(key = "header") {
                     Column(
-                        Modifier.padding(start = PageEdge.dp, end = PageEdge.dp, top = 130.dp, bottom = 20.dp),
+                        Modifier.padding(start = PAGE_EDGE.dp, end = PAGE_EDGE.dp, top = 130.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         // There is no Seerr page to open: both levels are plain.
@@ -270,13 +272,7 @@ private fun Facts(details: SeerrDetails) {
                 Text(ratingText(it), style = GlacierText.body(20, FontWeight.Bold), color = accent)
             }
         }
-        if (facts.isNotEmpty()) {
-            Text(
-                facts.joinToString("  ·  "),
-                style = GlacierText.body(20),
-                color = GlacierColors.Mist,
-            )
-        }
+        FactsLine(facts)
         // Once nothing is left to request, the button shows the state instead.
         if (details.requestable && details.item.status != SeerrStatus.Unknown) {
             FactBadge(

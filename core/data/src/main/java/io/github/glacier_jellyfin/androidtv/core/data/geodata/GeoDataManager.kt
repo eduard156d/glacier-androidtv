@@ -2,8 +2,10 @@ package io.github.glacier_jellyfin.androidtv.core.data.geodata
 
 import android.annotation.SuppressLint
 import io.github.glacier_jellyfin.androidtv.core.log.Log
+import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -46,7 +48,7 @@ enum class GeoFailure {
 /** What the "Place names" setting is doing. */
 sealed interface GeoDataState {
     /** The setting is off; nothing is stored. */
-    data object Off : GeoDataState
+    object Off : GeoDataState
 
     /**
      * The pack of [level] is being fetched: [bytes] of [total] so far ([total] is the size the table promises). For a
@@ -176,7 +178,7 @@ class GeoDataManager internal constructor(
         }
         synchronized(cache) { cache[key] = place }
         // Lets the lookup time be measured on a device: adb logcat -s GeoData
-        runCatching { Log.d(TAG, "Lookup in level $level took ${(System.nanoTime() - started) / 1000} us") }
+        ignoreErrors { Log.d(TAG, "Lookup in level $level took ${(System.nanoTime() - started) / 1000} us") }
         place
     }
 
@@ -392,11 +394,7 @@ class GeoDataManager internal constructor(
                 var reported = 0L
                 while (true) {
                     context.ensureActive()
-                    val read = try {
-                        input.read(buffer)
-                    } catch (e: IOException) {
-                        throw GeoException(GeoFailure.Network, "Download of ${pack.file} interrupted", e)
-                    }
+                    val read = readChunk(input, buffer, pack.file)
                     if (read < 0) break
                     try {
                         output.write(buffer, 0, read)
@@ -413,6 +411,26 @@ class GeoDataManager internal constructor(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Fills [buffer] from [input], looping over short reads. Returns the number of bytes read, which is less than
+     * the buffer size only at the end of the stream, or -1 if the stream was already at its end.
+     */
+    private fun readChunk(
+        input: InputStream,
+        buffer: ByteArray,
+        file: String,
+    ): Int = try {
+        var filled = 0
+        while (filled < buffer.size) {
+            val n = input.read(buffer, filled, buffer.size - filled)
+            if (n < 0) break
+            filled += n
+        }
+        if (filled == 0) -1 else filled
+    } catch (e: IOException) {
+        throw GeoException(GeoFailure.Network, "Download of $file interrupted", e)
     }
 
     @Suppress("NestedBlockDepth")
@@ -443,7 +461,7 @@ class GeoDataManager internal constructor(
 
     // android.util.Log is not available in plain unit tests.
     private fun warn(message: String, error: Throwable?) {
-        runCatching { Log.w(TAG, message, error) }
+        ignoreErrors { Log.w(TAG, message, error) }
     }
 
     private companion object {

@@ -226,7 +226,6 @@
     <string name="photo_position">%1$d / %2$d</string>
     <string name="photo_error">Impossibile caricare questa foto.</string>
     <string name="photo_hint_browse">Sfoglia</string>
-    <string name="photo_hint_slideshow">Presentazione</string>
     <string name="photo_hint_details">Dettagli</string>
     <string name="photo_hint_options">Opzioni</string>
     <string name="photo_open">Apri</string>

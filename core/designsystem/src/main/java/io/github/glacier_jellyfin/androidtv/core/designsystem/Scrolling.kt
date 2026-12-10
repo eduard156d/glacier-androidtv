@@ -108,7 +108,11 @@ fun rememberPinnedRowSpec(listState: LazyListState): BringIntoViewSpec {
     val cardInsets = rememberEdgeSpec(32)
     return remember(listState, cardInsets) {
         object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float,
+            ): Float {
                 val distance = cardInsets.calculateScrollDistance(offset, size, containerSize)
                 val layout = listState.layoutInfo
                 val cardCenter = layout.viewportStartOffset + offset + size / 2

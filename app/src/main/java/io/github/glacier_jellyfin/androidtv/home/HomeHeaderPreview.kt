@@ -171,7 +171,7 @@ internal fun HomeCardHeader(
                     )
                 }
             },
-        ) {
+        ) { titleWraps ->
             card.subtitle?.let {
                 Text(
                     it,
@@ -182,7 +182,7 @@ internal fun HomeCardHeader(
                 )
             }
             card.media?.let { FactsRow(it, listOfNotNull(yearText(it), it.genres.firstOrNull())) }
-            HomeOverview(card.media?.overview, showActions)
+            HomeOverview(card.media?.overview, showActions, titleWraps)
         }
     }
 }

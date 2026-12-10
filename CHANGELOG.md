@@ -16,11 +16,27 @@ omit empty ones:
 Reference issues or pull requests at the end of a line as `(#123)`; the app
 renders the reference separately.
 
-[CHANGELOG.de.md](CHANGELOG.de.md) and [CHANGELOG.es.md](CHANGELOG.es.md) hold
-the same sections in German and Spanish. The release notes carry each in a
-collapsed block, and the app shows it when its language is German or Spanish.
+[CHANGELOG.de.md](CHANGELOG.de.md), [CHANGELOG.es.md](CHANGELOG.es.md),
+[CHANGELOG.fr.md](CHANGELOG.fr.md), [CHANGELOG.nl.md](CHANGELOG.nl.md),
+[CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md), [CHANGELOG.pt-PT.md](CHANGELOG.pt-PT.md)
+and [CHANGELOG.it.md](CHANGELOG.it.md) hold the same sections in German, Spanish,
+French, Dutch, Brazilian and European Portuguese and Italian.
+The release notes carry each in a collapsed block, and the app shows it when
+its language is one of them.
 
 ## [Unreleased]
+
+## [0.13.0] - 2026-12-10
+
+### New
+- Continue watching on the home screen can show episode images instead of the series art. Switch it on in Settings › Home › Episode images (#60)
+- Glacier now speaks French, Dutch, Portuguese and Italian
+
+### Fixed
+- The seek preview in the player shows the right picture again instead of a cut across several pictures
+- Videos in MKV files with zlib-compressed tracks play again instead of failing at once (#65)
+- A playback failure no longer lowers the quality of the next start (#65)
+- A spotlight title on two lines no longer pushes the "Continue watching" label into the navigation bar. The description then shows two lines
 
 ## [0.12.0] - 2026-12-03
 

@@ -9,7 +9,7 @@ How:    python scripts/media/promo/layers/build_lib.py [OUT_DIR]
         OUT_DIR (default build/promo/layers/LIB, or env LAYER_OUT) holds keyframe.png (the first frame of the library
         take, pts 0) and lib.xml (the uiautomator dump of the screen at that moment, see drive_lang.py). Env A11Y
         overrides the dump's path, env TAKE names the take for layout.json.
-        Per language: OUT_DIR = build/promo/layers/LIB_de and LIB_es, each from that language's take.
+        Per language: OUT_DIR = build/promo/layers/LIB_de, LIB_es, LIB_fr, LIB_nl, LIB_it, LIB_pt_br and LIB_pt_pt, each from that language's take.
 Output: OUT_DIR/base.png, layers/*.png, layout.json, recomposed.png, diff_x16.png, boxes_overlay.png
 Needs:  numpy, opencv-python.
 """
@@ -73,9 +73,10 @@ _R=chr(0xfffd)
 FIX={"Pel"+_R+"culas":"Pel\u00edculas","105 t"+_R+"tulos":"105 t\u00edtulos","G"+_R+"neros":"G\u00e9neros","T"+_R+"tulo":"T\u00edtulo","M"+_R+"sica":"M\u00fasica"}
 fx=lambda t:FIX.get(t,t)
 items=sorted([n for n in N if n["cls"]=="View" and n["b"][1]==41 and n["b"][3]==95 and n["b"][2]-n["b"][0]>60 and n["b"][0]>=_nv[0]+56 and n["b"][2]<1289],key=lambda n:n["b"][0])
-names=["home","movie","show","music","photos","livetv","favorites"]
+# Since 0.11 the bar also has Activity; older takes (en, de, es) have seven items.
+names=["home","movie","show","music","photos","livetv","favorites","activity"][:len(items)]
 tn=text_nodes(lambda n:n["b"][1]<100)
-assert len(items)==7,[i["b"] for i in items]
+assert len(items) in (7,8),[i["b"] for i in items]
 for nm,it in zip(names,items):
     t=[x for x in tn if x["b"][0]>=it["b"][0] and x["b"][2]<=it["b"][2]][0]
     if nm=="movie":

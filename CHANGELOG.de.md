@@ -7,6 +7,18 @@ these subsections in this order: `### Neu`, `### Verbessert`, `### Behoben`,
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
+### Neu
+- Weiter schauen auf der Startseite kann Folgenbilder statt der Serienbilder zeigen. Einschalten unter Einstellungen › Startseite › Folgenbilder (#60)
+- Glacier spricht jetzt Französisch, Niederländisch, Portugiesisch und Italienisch
+
+### Behoben
+- Die Vorschau beim Spulen zeigt wieder das richtige Bild statt eines Ausschnitts über mehrere Bilder
+- Videos in MKV-Dateien mit zlib-komprimierten Spuren spielen wieder ab, statt sofort zu scheitern (#65)
+- Ein Wiedergabefehler senkt die Qualität beim nächsten Start nicht mehr (#65)
+- Ein zweizeiliger Titel im Spotlight schiebt das Etikett „Weiter schauen“ nicht mehr in die Navigationsleiste. Die Beschreibung zeigt dann zwei Zeilen
+
 ## [0.12.0] - 2026-12-03
 
 ### Neu

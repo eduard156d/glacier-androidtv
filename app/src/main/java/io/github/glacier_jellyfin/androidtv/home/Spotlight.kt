@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -38,10 +39,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -64,40 +68,67 @@ import io.github.glacier_jellyfin.androidtv.ui.episodeText
 import io.github.glacier_jellyfin.androidtv.ui.runtimeText
 import io.github.glacier_jellyfin.androidtv.ui.yearText
 
+/** Width of the header's title column in dp, used for both measurement and layout. */
+private const val INFO_WIDTH = 900
+
 @Composable
 internal fun HomeHeaderContent(
     title: String,
     actions: @Composable () -> Unit,
-    details: @Composable ColumnScope.() -> Unit,
+    details: @Composable ColumnScope.(titleWraps: Boolean) -> Unit,
 ) {
+    val titleStyle = GlacierText.display(76)
+        .copy(lineHeight = 78.sp, shadow = Shadow(Color(0x99000000), blurRadius = 30f))
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    // Measure up front so the first frame already reserves the right amount of room for the overview.
+    val titleWraps = remember(title, titleStyle, measurer, density, layoutDirection) {
+        measurer.measure(
+            text = title,
+            style = titleStyle,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            constraints = Constraints(maxWidth = with(density) { INFO_WIDTH.dp.roundToPx() }),
+            layoutDirection = layoutDirection,
+            density = density,
+        ).lineCount > 1
+    }
     Column(
-        Modifier.fillMaxHeight().padding(start = 80.dp, top = 124.dp, bottom = 36.dp).width(900.dp),
+        Modifier.fillMaxHeight().padding(start = 80.dp, top = 124.dp, bottom = 36.dp).width(INFO_WIDTH.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Anchor the title below the navigation. Only the space below the metadata changes with focus.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
                 title,
-                style = GlacierText.display(76)
-                    .copy(lineHeight = 78.sp, shadow = Shadow(Color(0x99000000), blurRadius = 30f)),
+                style = titleStyle,
                 color = GlacierColors.Ice,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            details()
+            details(titleWraps)
         }
         actions()
     }
 }
 
 @Composable
-internal fun ColumnScope.HomeOverview(text: String?, showActions: Boolean) {
+internal fun ColumnScope.HomeOverview(
+    text: String?,
+    showActions: Boolean,
+    titleWraps: Boolean,
+) {
     if (text.isNullOrBlank()) return
     Text(
         text,
         style = GlacierText.body(21).copy(lineHeight = 34.sp),
         color = GlacierColors.Ice,
-        maxLines = if (showActions) 3 else Int.MAX_VALUE,
+        maxLines = when {
+            !showActions -> Int.MAX_VALUE
+            titleWraps -> 2
+            else -> 3
+        },
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.width(820.dp).weight(1f, fill = false),
     )
@@ -197,7 +228,7 @@ private fun SpotlightInfo(
         actions = {
             if (showActions) SpotlightActions(item, onPlay, onInfo, onFavorite, playFocus, buttonModifier)
         },
-    ) {
+    ) { titleWraps ->
         if (isEpisode) {
             val episode = episodeText(item)
             Text(
@@ -228,7 +259,7 @@ private fun SpotlightInfo(
                 }
             }
         }
-        HomeOverview(item.overview, showActions)
+        HomeOverview(item.overview, showActions, titleWraps)
     }
 }
 

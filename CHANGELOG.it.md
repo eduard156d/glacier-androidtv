@@ -1,0 +1,21 @@
+# Changelog (Italiano)
+
+The Italian release notes, shown in the app when its language is Italian.
+Every version section mirrors the one in [CHANGELOG.md](CHANGELOG.md), with
+these subsections in this order: `### Novità`, `### Miglioramenti`,
+`### Correzioni`, `### Problemi noti`. Versions before 0.13.0 exist only in
+English.
+
+## [Unreleased]
+
+## [0.13.0] - 2026-12-10
+
+### Novità
+- Continua a guardare nella home può mostrare le immagini degli episodi invece di quelle della serie. Attivalo in Impostazioni › Home › Immagini degli episodi (#60)
+- Glacier ora parla francese, olandese, portoghese e italiano
+
+### Correzioni
+- L’anteprima della ricerca nel player mostra di nuovo l’immagine giusta invece di un taglio su più immagini
+- I video in file MKV con tracce compresse con zlib si riproducono di nuovo invece di fallire subito (#65)
+- Un errore di riproduzione non abbassa più la qualità del prossimo avvio (#65)
+- Un titolo su due righe in evidenza non spinge più l’etichetta «Continua a guardare» nella barra di navigazione. La descrizione mostra allora due righe

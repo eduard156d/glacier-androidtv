@@ -3,7 +3,7 @@
 
 Drives a debug build on an Android TV emulator over adb, against the Glacier demo
 server (github.com/Glacier-Jellyfin/glacier-demo), and keeps each take as a
-1080p recording in the --takes folder, <take>[-de|-es].mp4 per language.
+1080p recording in the --takes folder, <take>[-de|-es|-fr|-nl|-it|-pt-br|-pt-pt].mp4 per language.
 scripts/media/make-promo-video.py turns them into the promo film and the website's
 media.
 
@@ -14,17 +14,17 @@ server.
 Before running:
   - the demo server runs on this machine (glacier-demo: demo.py server start)
   - an emulator with a 1920x1080 Google TV image runs with one snapshot per
-    language, "signed-in-family", "signed-in-family-de" and "signed-in-family-es":
-    the debug build installed, the profiles Nora, Alex and Kids signed in to the
-    demo server (http://10.0.2.2:8098), in the other languages with Settings ›
-    Account › Interface language set to Deutsch or Español for each, the app
-    stopped. Every take starts from a snapshot, so remembered
+    language: "signed-in-family" and "signed-in-family-<lang>" for de, es, fr, nl, it, pt-br
+    and pt-pt (see langs.py): the debug build installed, the profiles Nora, Alex and Kids
+    signed in to the demo server (http://10.0.2.2:8098), in the other languages with
+    Settings › Account › Interface language set to that language for each profile
+    (the setting is per profile), the app stopped. Every take starts from a snapshot, so remembered
     tracks and the like from an earlier take never show up in the next.
 
 Needs Python 3.9+, adb and ffmpeg on PATH (or ADB / FFMPEG set). The script sets
 resume points of the demo profile Nora before each take.
 
-Usage: scripts/media/capture-website-media.py --takes DIR [--serial emulator-5560] [--lang en,de]
+Usage: scripts/media/capture-website-media.py --takes DIR [--serial emulator-5560] [--lang en,de,...]
                                         [--only library,detail,...]
 """
 from __future__ import annotations
@@ -43,6 +43,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import langs  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "io.github.glacier_jellyfin.androidtv.debug"
 ACTIVITY = "io.github.glacier_jellyfin.androidtv.MainActivity"
@@ -53,7 +56,7 @@ USER = "Nora"
 PROFILES = ("Alex", "Kids", "Nora")
 # One emulator snapshot per language: the profiles signed in, their interface language set in
 # Settings › Account. Android's per-app language confuses the app's own one (keys stop moving).
-SNAPSHOTS = {"en": "signed-in-family", "de": "signed-in-family-de", "es": "signed-in-family-es"}
+SNAPSHOTS = {lang: langs.snapshot(lang) for lang in langs.LANGS}
 TIMEZONE = "Europe/Berlin"
 # Positions in the navigation bar, counted from Home.
 NAV = {"Movie": 1, "Show": 2, "Music": 3, "Photos": 4, "Live TV": 5}
@@ -159,6 +162,8 @@ class Device:
                 # "service check" hangs on the Google TV image (API 36), "cmd alarm" answers once it is up.
                 if out.stdout.strip() == "1" and "Alarm manager" in subprocess.run(
                         self.base + ["shell", "cmd alarm help"], capture_output=True, text=True,
+                        env=self.env, timeout=30).stdout and "package:" in subprocess.run(
+                        self.base + ["shell", f"pm path {PACKAGE}"], capture_output=True, text=True,
                         env=self.env, timeout=30).stdout:
                     return True
             except subprocess.TimeoutExpired:
@@ -176,7 +181,7 @@ class Device:
         emulator = Path(self.adb).parent.parent / "emulator" / ("emulator.exe" if os.name == "nt" else "emulator")
         port = self.serial.split("-")[1]
         subprocess.Popen([str(emulator), "-avd", self.avd, "-port", port, "-no-boot-anim", "-snapshot", snapshot,
-                          "-no-snapshot-save"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                          "-no-snapshot-save", "-dns-server", "192.0.2.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not self.online(420):
             sys.exit(f"Emulator {self.avd} did not come back")
 
@@ -316,7 +321,7 @@ class Capture:
         self.server = server
         self.takes = takes
         self.lang = lang
-        self.suffix = "" if lang == "en" else f"-{lang}"
+        self.suffix = langs.suffix(lang)
 
     def item(self, ref: str) -> dict:
         if "/" in ref:

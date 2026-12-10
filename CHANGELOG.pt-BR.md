@@ -1,0 +1,23 @@
+# Changelog (Português do Brasil)
+
+The Brazilian Portuguese release notes, shown in the app when its language is
+Brazilian Portuguese, and for every other Portuguese region without its own
+file. European Portuguese is in [CHANGELOG.pt-PT.md](CHANGELOG.pt-PT.md).
+Every version section mirrors the one in [CHANGELOG.md](CHANGELOG.md), with
+these subsections in this order: `### Novidades`, `### Melhorias`,
+`### Correções`, `### Problemas conhecidos`. Versions before 0.13.0 exist
+only in English.
+
+## [Unreleased]
+
+## [0.13.0] - 2026-12-10
+
+### Novidades
+- Continuar assistindo no início pode mostrar imagens dos episódios em vez das imagens da série. Ative em Configurações › Início › Imagens dos episódios (#60)
+- O Glacier agora fala francês, holandês, português e italiano
+
+### Correções
+- A prévia ao avançar no player mostra de novo a imagem certa em vez de um corte por várias imagens
+- Vídeos em arquivos MKV com faixas compactadas com zlib voltam a tocar em vez de falhar na hora (#65)
+- Uma falha de reprodução não reduz mais a qualidade da próxima inicialização (#65)
+- Um título em duas linhas no destaque não empurra mais a etiqueta “Continuar assistindo” até a barra de navegação. A descrição mostra então duas linhas

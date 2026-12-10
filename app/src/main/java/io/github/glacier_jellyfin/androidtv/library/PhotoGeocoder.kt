@@ -80,8 +80,8 @@ class PhotoGeocoder @Inject constructor(
 
     fun observeOfflinePlace(location: PhotoLocation, locale: Locale): Flow<PhotoPlace?> {
         val point = location.coordinates ?: return flowOf(null)
-        return geoData.lookupLevel.map { level ->
-            if (level == null) return@map null
+        return geoData.lookupPack.map { pack ->
+            if (pack == null) return@map null
             runSuspendCatching { geoData.lookup(point.latitude, point.longitude, locale.language) }
                 .getOrNull()
                 ?.let { PlaceFormatter.format(it, locale) }

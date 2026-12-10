@@ -102,14 +102,21 @@ fun BackdropScene(url: String?) {
  * The whole picture scaled to the height of the area and set against its end edge. Its start
  * edge fades out, so no hard edge shows even on bright pictures, and the ground behind
  * (see [artworkFill]) takes over there. A picture as wide as the area covers it and needs no fade.
- * With [fill] false the caller draws that ground itself.
+ * With [fill] false the caller draws that ground itself. [cropToFill] instead centres the
+ * artwork and lets it cover the whole frame, as on the home screen.
  */
 @Composable
 fun BackdropArtwork(
     url: String?,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
+    cropToFill: Boolean = false,
+    onFailure: ((String) -> Unit)? = null,
 ) {
+    if (cropToFill) {
+        Artwork(url, modifier, fill, onFailure = { if (url != null) onFailure?.invoke(url) })
+        return
+    }
     Box(if (fill) modifier.artworkFill() else modifier) {
         if (url != null) {
             var aspect by remember(url) { mutableFloatStateOf(0f) }
@@ -122,6 +129,7 @@ fun BackdropArtwork(
                     val picture = state.painter.intrinsicSize
                     if (picture.isSpecified && picture.height > 0f) aspect = picture.width / picture.height
                 },
+                onFailure = { onFailure?.invoke(url) },
             )
         }
     }
@@ -167,7 +175,12 @@ private const val ROTATION_FADE_MS = 1_500
  * only the hidden one ever gets a new picture. Nothing runs while not [active].
  */
 @Composable
-private fun RotatingArtwork(urls: List<String>, active: Boolean) {
+private fun RotatingArtwork(
+    urls: List<String>,
+    active: Boolean,
+    cropToFill: Boolean,
+    onFailure: ((String) -> Unit)?,
+) {
     val context = LocalContext.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The picture each layer shows, which layer is on top, and how far the top one has faded in.
@@ -199,7 +212,7 @@ private fun RotatingArtwork(urls: List<String>, active: Boolean) {
         }
     }
 
-    KenBurns(animate = active, anchorTop = true) {
+    KenBurns(animate = active, anchorTop = !cropToFill) {
         Box(Modifier.fillMaxSize().onSizeChanged { size = it }.artworkFill()) {
             layers.forEachIndexed { slot, url ->
                 val isTop = slot == top
@@ -210,6 +223,8 @@ private fun RotatingArtwork(urls: List<String>, active: Boolean) {
                         .zIndex(if (isTop) 1f else 0f)
                         .graphicsLayer { alpha = if (isTop) fade.value else 1f },
                     fill = false,
+                    cropToFill = cropToFill,
+                    onFailure = onFailure,
                 )
             }
         }
@@ -246,16 +261,8 @@ fun DetailBackdrop(
     urls: List<String> = emptyList(),
     paused: Boolean = false,
 ) {
-    // Rotation needs two distinct pictures; "reduce motion" keeps the single still one.
-    val rotation = remember(urls) { urls.distinct() }
-    val rotate = rotation.size >= 2 && !LocalReduceMotion.current
-    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     Box(modifier.fillMaxWidth().height(height.dp).clipToBounds()) {
-        if (rotate) {
-            key(rotation) { RotatingArtwork(rotation, active = resumed && !paused) }
-        } else {
-            BackdropScene(url)
-        }
+        BackdropSlideshow(url, urls, paused)
         Box(
             Modifier
                 .fillMaxSize()
@@ -273,5 +280,27 @@ fun DetailBackdrop(
                 .height(300.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, GlacierColors.Void))),
         )
+    }
+}
+
+/** Shared image timing and motion for a detail page and the home preview. */
+@Composable
+internal fun BackdropSlideshow(
+    url: String?,
+    urls: List<String>,
+    paused: Boolean,
+    cropToFill: Boolean = false,
+    onFailure: ((String) -> Unit)? = null,
+) {
+    val rotation = remember(urls) { urls.distinct() }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    if (rotation.size >= 2 && !LocalReduceMotion.current) {
+        key(rotation) {
+            RotatingArtwork(rotation, active = resumed && !paused, cropToFill = cropToFill, onFailure = onFailure)
+        }
+    } else {
+        KenBurns(animate = resumed && !paused, anchorTop = !cropToFill) {
+            BackdropArtwork(url, Modifier.fillMaxSize(), cropToFill = cropToFill, onFailure = onFailure)
+        }
     }
 }

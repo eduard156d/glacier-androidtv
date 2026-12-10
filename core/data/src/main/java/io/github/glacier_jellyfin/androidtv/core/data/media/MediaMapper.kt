@@ -136,6 +136,13 @@ internal class MediaMapper(private val api: ApiClient) {
         )
     }
 
+    fun homeItem(dto: BaseItemDto): MediaItem = item(dto).copy(
+        backdropUrls = backdropRefs(dto.id, dto.backdropImageTags, null, null).map(::backdropImage),
+        parentBackdropUrls = dto.parentBackdropItemId?.let { parent ->
+            backdropRefs(parent, dto.parentBackdropImageTags, null, null).map(::backdropImage)
+        }.orEmpty(),
+    )
+
     fun track(dto: BaseItemDto): MusicTrack {
         val audio = dto.mediaStreams?.firstOrNull { it.type == MediaStreamType.AUDIO }
         val video = dto.type == BaseItemKind.MUSIC_VIDEO
@@ -242,7 +249,10 @@ internal class MediaMapper(private val api: ApiClient) {
     /** Every backdrop of the item in server order, else those of its parent; the first is [backdrop]'s. */
     fun backdrops(dto: BaseItemDto): List<String> =
         backdropRefs(dto.id, dto.backdropImageTags, dto.parentBackdropItemId, dto.parentBackdropImageTags)
-            .map { image(it.itemId, ImageType.BACKDROP, it.tag, ImageWidth.BACKDROP, it.index.takeIf { i -> i > 0 }) }
+            .map(::backdropImage)
+
+    private fun backdropImage(ref: BackdropRef): String =
+        image(ref.itemId, ImageType.BACKDROP, ref.tag, ImageWidth.BACKDROP, ref.index.takeIf { it > 0 })
 
     /** For episodes, the show's own 16:9 art; null for everything else. */
     private fun showThumb(dto: BaseItemDto): String? {

@@ -108,6 +108,7 @@ fun Artwork(
     model: Any?,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
+    onFailure: (() -> Unit)? = null,
 ) {
     Box(if (fill) modifier.artworkFill() else modifier) {
         if (model != null) {
@@ -116,6 +117,7 @@ fun Artwork(
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize(),
+                onFailure = onFailure,
             )
         }
     }
@@ -129,6 +131,7 @@ internal fun RetryingImage(
     alignment: Alignment,
     modifier: Modifier = Modifier,
     onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
+    onFailure: (() -> Unit)? = null,
 ) {
     var attempt by remember(model) { mutableIntStateOf(0) }
     var failed by remember(model) { mutableStateOf(false) }
@@ -146,7 +149,7 @@ internal fun RetryingImage(
             contentScale = contentScale,
             alignment = alignment,
             onSuccess = onSuccess,
-            onError = { failed = true },
+            onError = { if (attempt < ARTWORK_RETRIES) failed = true else onFailure?.invoke() },
             modifier = modifier,
         )
     }

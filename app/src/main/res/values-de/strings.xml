@@ -824,6 +824,8 @@
     <string name="settings_spot_count">Anzahl der Titel</string>
     <string name="settings_spot_count_sub">Punkte unten rechts zeigen die Position</string>
     <string name="settings_spot_rotation">Automatisch wechseln</string>
+    <string name="settings_spot_pinned">Kopfbereich beim Scrollen anheften</string>
+    <string name="settings_spot_pinned_sub">Der Kopfbereich bleibt über den Rubriken sichtbar.</string>
     <string name="settings_spot_rotation_sub">Pausiert auf Mehr Infos und Favorit oder nach einem Wechsel mit Links/Rechts</string>
     <string name="settings_spot_unwatched">Nur Ungesehenes</string>
     <string name="settings_spot_unwatched_sub">Blendet bereits gesehene Titel aus</string>

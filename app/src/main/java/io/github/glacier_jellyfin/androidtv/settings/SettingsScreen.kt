@@ -1248,6 +1248,13 @@ private fun homeRows(
                     onSelect = { i -> viewModel.updateHome { it.copy(spotlightType = SpotlightType.entries[i]) } },
                     enabled = on,
                 ),
+                SettingRow.Toggle(
+                    stringResource(R.string.settings_spot_pinned),
+                    stringResource(R.string.settings_spot_pinned_sub),
+                    home.spotlightPinned,
+                    onToggle = { viewModel.updateHome { it.copy(spotlightPinned = !it.spotlightPinned) } },
+                    enabled = on,
+                ),
                 SettingRow.Choice(
                     stringResource(R.string.settings_spot_count),
                     stringResource(R.string.settings_spot_count_sub),

@@ -120,12 +120,19 @@ class HomeViewModel @Inject constructor(
         }
         // Added to or removed from the favorites on a detail page.
         viewModelScope.launch { details.favoriteChanged.collect { refreshFavorites() } }
-        // Settings › Home changed: only the spotlight follows.
         viewModelScope.launch {
             settings.settings.map { it.home }.distinctUntilChanged().collect { home ->
-                if (home == _state.value.settings) return@collect
+                val previous = _state.value.settings
+                if (home == previous) return@collect
                 _state.update { it.copy(settings = home) }
-                _state.value.content?.let { content -> updateSpotlight(content) }
+                // Changing the layout or the rotation timer keeps the titles already chosen.
+                val filtersChanged = home.spotlightType != previous.spotlightType ||
+                    home.spotlightUnwatched != previous.spotlightUnwatched
+                if (home.spotlightSources != previous.spotlightSources ||
+                    home.spotlightCount != previous.spotlightCount || filtersChanged
+                ) {
+                    _state.value.content?.let { content -> updateSpotlight(content) }
+                }
             }
         }
         // Settings › Activity changed: the row filters the feed it has anew.
@@ -248,7 +255,7 @@ class HomeViewModel @Inject constructor(
         if (settings.spotlightSources.isEmpty()) {
             emptyList()
         } else {
-            content.continueWatching.filter { it.backdropUrl != null }.take(settings.spotlightCount.count)
+            content.continueWatching.take(settings.spotlightCount.count)
         }
     }
 
@@ -269,11 +276,13 @@ class HomeViewModel @Inject constructor(
         val map = { item: MediaItem -> if (item.id == id) change(item) else item }
         state.copy(
             spotlight = state.spotlight.map(map),
+            activity = state.activity.map { it.copy(item = map(it.item)) },
             content = state.content?.let { content ->
                 content.copy(
                     continueWatching = content.continueWatching.map(map),
                     latest = content.latest.map { (library, items) -> library to items.map(map) },
                     favorites = content.favorites.map(map),
+                    recordings = content.recordings.map(map),
                 )
             },
         )

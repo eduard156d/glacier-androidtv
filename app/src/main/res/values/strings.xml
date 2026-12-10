@@ -831,6 +831,8 @@
     <string name="settings_spot_count">Number of titles</string>
     <string name="settings_spot_count_sub">Dots at the bottom right show the position</string>
     <string name="settings_spot_rotation">Switch automatically</string>
+    <string name="settings_spot_pinned">Pin header while scrolling</string>
+    <string name="settings_spot_pinned_sub">Keep the header visible above the home rows.</string>
     <string name="settings_spot_rotation_sub">Pauses on More info and Favorite, or after picking a title with Left/Right</string>
     <string name="settings_spot_unwatched">Unwatched only</string>
     <string name="settings_spot_unwatched_sub">Hides titles already watched</string>

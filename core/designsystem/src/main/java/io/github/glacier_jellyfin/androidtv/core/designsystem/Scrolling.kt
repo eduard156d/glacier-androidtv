@@ -100,3 +100,24 @@ fun rememberEdgeSpec(margin: Int): BringIntoViewSpec {
         }
     }
 }
+
+/** Keeps the focused card and its row heading together beneath a pinned header. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberPinnedRowSpec(listState: LazyListState): BringIntoViewSpec {
+    val cardInsets = rememberEdgeSpec(32)
+    return remember(listState, cardInsets) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val distance = cardInsets.calculateScrollDistance(offset, size, containerSize)
+                val layout = listState.layoutInfo
+                val cardCenter = layout.viewportStartOffset + offset + size / 2
+                val row = layout.visibleItemsInfo.firstOrNull {
+                    cardCenter >= it.offset && cardCenter < it.offset + it.size
+                } ?: return distance
+                // Scrolling farther than the row's start would clip its heading above the viewport.
+                return minOf(distance, (row.offset - layout.viewportStartOffset).toFloat())
+            }
+        }
+    }
+}

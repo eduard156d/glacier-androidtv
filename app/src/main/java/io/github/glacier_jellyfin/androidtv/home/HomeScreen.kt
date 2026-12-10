@@ -8,9 +8,11 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -43,11 +49,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.tv.material3.Text
 import io.github.glacier_jellyfin.androidtv.R
 import io.github.glacier_jellyfin.androidtv.activity.ActivityCard
@@ -64,8 +74,11 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.ModalSheet
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.SpinningDiamond
 import io.github.glacier_jellyfin.androidtv.core.designsystem.blockKeysWhile
+import io.github.glacier_jellyfin.androidtv.core.designsystem.endKey
+import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberPinnedRowSpec
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowFocus
 import io.github.glacier_jellyfin.androidtv.core.designsystem.rememberRowPivotSpec
+import io.github.glacier_jellyfin.androidtv.core.designsystem.startKey
 import io.github.glacier_jellyfin.androidtv.core.log.ignoreErrors
 import io.github.glacier_jellyfin.androidtv.core.updater.UpdateCandidate
 import io.github.glacier_jellyfin.androidtv.core.updater.WhatsNewPrompt
@@ -107,7 +120,6 @@ fun HomeScreen(
     restore: RestoreViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CollectEvents(viewModel.events, onNavigate)
 
     val pinPrompt by viewModel.pin.prompt.collectAsStateWithLifecycle()
     val playFocus = remember { FocusRequester() }
@@ -115,21 +127,75 @@ fun HomeScreen(
     var spotIndex by rememberSaveable { mutableIntStateOf(0) }
     val listFocus = remember { FocusRequester() }
     val spotlight = state.spotlight
-
+    val previews = rememberHomePreviews(state, viewModel)
+    var cardKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    // Keep cardKey as the Down destination after the header has moved to a Spotlight title.
+    var showingSpotlight by rememberSaveable { mutableStateOf(false) }
+    var previewKey by remember { mutableStateOf(cardKey) }
+    LaunchedEffect(cardKey, browsing) {
+        if (browsing) delay(240)
+        previewKey = cardKey
+    }
+    val displayedKey = when {
+        browsing -> previewKey
+        showingSpotlight -> null
+        else -> cardKey
+    }
+    val currentPreview = previews[displayedKey]
+    // Removing the current favorite can delete its shelf card while its header actions hold focus.
+    var lastPreview by remember(displayedKey) { mutableStateOf(currentPreview) }
+    LaunchedEffect(currentPreview) {
+        if (currentPreview != null) lastPreview = currentPreview
+    }
+    val preview = currentPreview ?: lastPreview
+    val headerEnabled = state.settings.spotlightSources.isNotEmpty()
+    val hasHeader = headerEnabled && (spotlight.isNotEmpty() || preview != null)
+    // Up opens the shelf title's actions, even when it isn't one of the configured slides.
+    // After leaving that title, the carousel runs through just the configured Spotlight.
+    val shelfTitle = (preview as? HomeHeaderPreview.Title)?.item
+    val configuredIndex = spotlight.indexOfFirst { it.id == shelfTitle?.id }
+    val slides = remember(spotlight, shelfTitle) {
+        when {
+            shelfTitle == null -> spotlight
+            configuredIndex < 0 -> listOf(shelfTitle) + spotlight
+            else -> spotlight.toMutableList().apply { set(configuredIndex, shelfTitle) }
+        }
+    }
+    val slideIndex = if (shelfTitle != null) {
+        configuredIndex.coerceAtLeast(0)
+    } else {
+        spotIndex.coerceIn(0, slides.lastIndex.coerceAtLeast(0))
+    }
     // The spotlight moves on by itself, also while "Play" has the focus: it pauses only on
     // "More info" and the favorite button, and after the user picked a title with Left/Right
     // (until the focus leaves the spotlight). Any key in it starts the time anew.
     var spotlightButton by remember { mutableStateOf<String?>(null) }
     var pickedByHand by remember { mutableStateOf(false) }
+    // A card's Open and Spotlight's Play are different focus nodes, unlike two Spotlight titles.
+    var transferringCardFocus by remember { mutableStateOf(false) }
+    val cardSlide = preview is HomeHeaderPreview.Card
+    fun selectSlide(index: Int, byHand: Boolean = false) {
+        val next = spotlight.indexOfFirst { it.id == slides[index].id }
+        if (next < 0) return
+        if (cardSlide && spotlightButton == "play") {
+            transferringCardFocus = true
+            spotlightButton = null
+        }
+        spotIndex = next
+        pickedByHand = byHand
+        showingSpotlight = true
+    }
     var timerStart by remember { mutableIntStateOf(0) }
     var switchedAt by remember { mutableLongStateOf(0L) }
     val seconds = state.settings.spotlightRotation.seconds
-    val rotates = spotlight.size > 1 && seconds > 0
+    val canStep = if (cardSlide) slides.isNotEmpty() else slides.size > 1
+    val rotates = hasHeader && !browsing && canStep && seconds > 0
     val paused = pickedByHand || spotlightButton == "info" || spotlightButton == "favorite"
     val timer = remember { Animatable(0f) }
     // Which timerStart the timer was last reset for: a pause keeps the time run so far.
     val timerResetFor = remember { intArrayOf(-1) }
-    LaunchedEffect(rotates, paused, seconds, timerStart) {
+    LaunchedEffect(rotates, paused, seconds, timerStart, slides, slideIndex, cardSlide) {
         if (timerResetFor[0] != timerStart || !rotates) {
             timerResetFor[0] = timerStart
             timer.snapTo(0f)
@@ -137,7 +203,7 @@ fun HomeScreen(
         if (!rotates || paused) return@LaunchedEffect
         timer.animateTo(1f, tween(((1f - timer.value) * seconds * 1000).roundToInt(), easing = LinearEasing))
         switchedAt = SystemClock.uptimeMillis()
-        spotIndex = (spotIndex + 1) % spotlight.size
+        selectSlide(if (cardSlide) 0 else (slideIndex + 1) % slides.size)
         timerStart++
     }
     // Arrived through the navigation (Back from a page, OK on "Home"): the focus stays on the bar's entry, also
@@ -157,12 +223,53 @@ fun HomeScreen(
     // must not overwrite the place to return to.
     var focusedNow by remember { mutableStateOf<String?>(null) }
     var landed by remember { mutableStateOf(false) }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val rowStates = remember { mutableMapOf<String, LazyListState>() }
+    val currentPreviews by rememberUpdatedState(previews)
+    var departureKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var scrollAnchor by rememberSaveable { mutableStateOf<IntArray?>(null) }
+    CollectEvents(viewModel.events) { event ->
+        // Home can still gain transient focus during the outgoing navigation animation.
+        landed = false
+        departureKey = lastFocus
+        val row = currentPreviews[lastFocus]?.row?.let(rowStates::get)
+        scrollAnchor = row?.let {
+            intArrayOf(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                it.firstVisibleItemIndex,
+                it.firstVisibleItemScrollOffset,
+            )
+        }
+        onNavigate(event)
+    }
+
+    @Composable
+    fun rowState(key: String, state: LazyListState = rememberLazyListState()): LazyListState {
+        DisposableEffect(key, state) {
+            rowStates[key] = state
+            onDispose { rowStates.remove(key, state) }
+        }
+        return state
+    }
     fun Modifier.remembered(key: String, restoreTo: String = key): Modifier = this
         .focusRequester(requesters.getOrPut(key) { FocusRequester() })
         .onFocusChanged {
             if (it.isFocused) {
-                focusedNow = restoreTo
-                if (landed) lastFocus = restoreTo
+                focusedNow = key
+                // A shelf can briefly gain focus before the initial request for Spotlight's Play.
+                val acceptFocus = key == "spotlight-play" ||
+                    (!transferringCardFocus && (initialFocusDone || spotlight.isEmpty()))
+                if (landed && acceptFocus) lastFocus = restoreTo
+                val restoringThisCard = lastFocus == null || key == lastFocus
+                val isPreviewCard = headerEnabled && key in previews
+                if (isPreviewCard && acceptFocus && restoringThisCard) {
+                    cardKey = key
+                    browsing = true
+                    showingSpotlight = false
+                }
+            } else if (focusedNow == key) {
+                focusedNow = null
             }
         }
     // "Continue watching" changed (back from the player, marked watched): the row starts at its
@@ -187,8 +294,11 @@ fun HomeScreen(
         }
     }
     val hasContent = state.content != null
-    LaunchedEffect(hasContent) {
-        if (!hasContent) return@LaunchedEffect
+    LaunchedEffect(hasContent, resumed) {
+        if (!hasContent || !resumed) {
+            landed = false
+            return@LaunchedEffect
+        }
         try {
             if (navArrival) {
                 // The loader's key block is gone with the content; the focus goes to the bar's entry for this page.
@@ -203,6 +313,13 @@ fun HomeScreen(
                 withFrameNanos { }
                 false
             } else {
+                val anchor = scrollAnchor.takeIf { departureKey == target }
+                val row = currentPreviews[target]?.row
+                if (anchor != null && row != null) {
+                    listState.scrollToItem(anchor[0], anchor[1])
+                    withFrameNanos { }
+                    rowStates[row]?.scrollToItem(anchor[2], anchor[3])
+                }
                 requestFocusUntilHeld(
                     holds = { focusedNow == target },
                     request = { requesters[target]?.let { ignoreErrors { it.requestFocus() } } },
@@ -271,6 +388,8 @@ fun HomeScreen(
     var toTop by remember { mutableStateOf(false) }
     BackHandler(enabled = !exitAsked && inList) {
         toTop = true
+        cardKey = null
+        browsing = false
         continueFocus.reset()
         ignoreErrors { navFocus.requestFocus() }
         scope.launch {
@@ -294,11 +413,11 @@ fun HomeScreen(
 
     // The spotlight fades into the solid ground, so the page below it keeps that ground too.
     // A loader covers the page: the remote must not reach the navigation or anything else behind it.
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .blockKeysWhile(state.loading && state.content == null, takeFocus = true)
-            .then(if (spotlight.isNotEmpty()) Modifier.background(ImagePageGround) else Modifier),
+            .then(if (hasHeader) Modifier.background(ImagePageGround) else Modifier),
     ) {
         val content = state.content
         val rows = state.settings
@@ -310,75 +429,117 @@ fun HomeScreen(
             state.failed && content == null -> ErrorState(onRetry = viewModel::load)
 
             content != null -> {
-                CompositionLocalProvider(
-                    LocalBringIntoViewSpec provides rememberRowPivotSpec(listState, SPOTLIGHT_HEIGHT),
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        // Down from the nav returns to the last focused card.
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onFocusChanged {
-                                inList = it.hasFocus
-                                if (it.hasFocus) {
-                                    toTop = false
-                                    navArrival = false
+                val pinned = rows.spotlightPinned && hasHeader
+                val headerHeight = maxHeight * 0.55f
+                val direction = LocalLayoutDirection.current
+                val buttonModifier: (String) -> Modifier = { key ->
+                    Modifier.remembered("spotlight-$key", restoreTo = "spotlight-play")
+                        .onFocusChanged { if (it.isFocused) spotlightButton = key }
+                }
+                val header: @Composable () -> Unit = {
+                    val headerModifier = Modifier
+                        .onFocusChanged {
+                            if (!it.hasFocus && !transferringCardFocus) {
+                                spotlightButton = null
+                                pickedByHand = false
+                            }
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.key == Key.DirectionUp && event.type == KeyEventType.KeyDown &&
+                                navFocus.requestFocus()
+                            ) {
+                                toTop = true
+                                cardKey = null
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.DirectionDown && !browsing && event.type == KeyEventType.KeyDown) {
+                                val requester = cardKey?.let(requesters::get)
+                                if (requester != null && runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                                    return@onPreviewKeyEvent true
                                 }
                             }
-                            .focusRequester(listFocus)
-                            .then(if (toTop) Modifier else Modifier.focusRestorer()),
-                    ) {
+                            val justSwitched = SystemClock.uptimeMillis() - switchedAt < SWITCH_GRACE_MS
+                            if (justSwitched && event.key in ConfirmKeys) return@onPreviewKeyEvent true
+                            if (event.type == KeyEventType.KeyDown) timerStart++
+                            false
+                        }
+                    if (preview is HomeHeaderPreview.Card) {
+                        HomeCardHeader(
+                            preview,
+                            headerHeight,
+                            !browsing,
+                            playFocus,
+                            modifier = headerModifier,
+                            buttonModifier = buttonModifier("play").onPreviewKeyEvent { event ->
+                                if (slides.isEmpty()) return@onPreviewKeyEvent false
+                                val index = when (event.key) {
+                                    direction.startKey -> slides.lastIndex
+                                    direction.endKey -> 0
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                                if (event.type == KeyEventType.KeyDown) selectSlide(index, byHand = true)
+                                true
+                            },
+                        )
+                    } else {
+                        if (slides.isNotEmpty()) {
+                            Spotlight(
+                                items = slides,
+                                index = slideIndex,
+                                onSelect = { selectSlide(it, byHand = true) },
+                                onPlay = viewModel::play,
+                                onInfo = viewModel::openDetails,
+                                onFavorite = viewModel::toggleFavorite,
+                                playFocus = playFocus,
+                                progress = { if (rotates) timer.value else null },
+                                showActions = !browsing,
+                                height = headerHeight,
+                                modifier = headerModifier,
+                                buttonModifier = buttonModifier,
+                            )
+                        }
+                    }
+                }
+                LaunchedEffect(transferringCardFocus) {
+                    if (transferringCardFocus) {
+                        requestFocusUntilHeld(
+                            holds = { spotlightButton == "play" },
+                            request = { ignoreErrors { playFocus.requestFocus() } },
+                        )
+                        transferringCardFocus = false
+                    }
+                }
+                LaunchedEffect(hasHeader, resumed) {
+                    if (!initialFocusDone && resumed) {
+                        withFrameNanos { }
+                        val target = if (hasHeader && !browsing) playFocus else listFocus
+                        initialFocusDone = runCatching { target.requestFocus() }.getOrDefault(false)
+                    }
+                }
+                val pivot = if (pinned) {
+                    rememberPinnedRowSpec(listState)
+                } else {
+                    rememberRowPivotSpec(listState, headerHeight.value.roundToInt())
+                }
+                Column(
+                    Modifier.fillMaxSize()
+                        .onFocusChanged {
+                            inList = it.hasFocus
+                            if (it.hasFocus) {
+                                toTop = false
+                                navArrival = false
+                            }
+                        }
+                        .focusRequester(listFocus)
+                        .then(if (toTop) Modifier else Modifier.focusRestorer())
+                        .focusGroup(),
+                ) {
+                    if (pinned) header()
+                    val shelves: LazyListScope.() -> Unit = {
                         item(key = "spotlight") {
-                            if (spotlight.isNotEmpty()) {
-                                Spotlight(
-                                    items = spotlight,
-                                    index = spotIndex.coerceIn(0, spotlight.lastIndex),
-                                    onSelect = {
-                                        spotIndex = it
-                                        pickedByHand = true
-                                    },
-                                    onPlay = viewModel::play,
-                                    onInfo = viewModel::openDetails,
-                                    onFavorite = viewModel::toggleFavorite,
-                                    playFocus = playFocus,
-                                    progress = { if (rotates) timer.value else null },
-                                    modifier = Modifier
-                                        .onFocusChanged {
-                                            if (!it.hasFocus) {
-                                                spotlightButton = null
-                                                pickedByHand = false
-                                            }
-                                        }
-                                        .onPreviewKeyEvent { event ->
-                                            // OK right after the title changed by itself was meant for the one before.
-                                            val justSwitched = SystemClock.uptimeMillis() - switchedAt < SWITCH_GRACE_MS
-                                            if (justSwitched && event.key in ConfirmKeys) return@onPreviewKeyEvent true
-                                            if (event.type == KeyEventType.KeyDown) timerStart++
-                                            false
-                                        },
-                                    // Coming back from another page lands on "Play" as well.
-                                    buttonModifier = { key ->
-                                        Modifier
-                                            .remembered("spotlight-$key", restoreTo = "spotlight-play")
-                                            .onFocusChanged { if (it.isFocused) spotlightButton = key }
-                                    },
-                                )
-                                LaunchedEffect(Unit) {
-                                    if (!initialFocusDone) {
-                                        // Wait one frame so the button is attached before focusing it.
-                                        withFrameNanos { }
-                                        initialFocusDone = runCatching { playFocus.requestFocus() }.isSuccess
-                                    }
-                                }
-                            } else {
-                                Box(Modifier.padding(top = 160.dp))
-                                // Spotlight switched off: the first row takes the first focus.
-                                LaunchedEffect(Unit) {
-                                    if (!initialFocusDone) {
-                                        withFrameNanos { }
-                                        initialFocusDone = runCatching { listFocus.requestFocus() }.isSuccess
-                                    }
-                                }
+                            when {
+                                !hasHeader -> Spacer(Modifier.height(160.dp))
+                                !pinned -> header()
                             }
                         }
                         rows.homeRows(content.latestLibraries.map { it.id.toString() }).forEach { choice ->
@@ -388,7 +549,7 @@ fun HomeScreen(
                                         item(key = "continue") {
                                             MediaRow(
                                                 title = stringResource(R.string.home_continue_watching),
-                                                state = continueRow,
+                                                state = rowState("continue", continueRow),
                                                 focus = continueFocus,
                                                 modifier = Modifier.onFocusChanged { inContinue = it.hasFocus },
                                             ) {
@@ -415,7 +576,10 @@ fun HomeScreen(
 
                                     HomeRow.Favorites -> if (content.favorites.isNotEmpty()) {
                                         item(key = "favorites") {
-                                            MediaRow(title = stringResource(R.string.home_favorites)) {
+                                            MediaRow(
+                                                title = stringResource(R.string.home_favorites),
+                                                state = rowState("favorites"),
+                                            ) {
                                                 items(content.favorites, key = { it.id }) { item ->
                                                     PosterFor(
                                                         item,
@@ -429,7 +593,10 @@ fun HomeScreen(
 
                                     HomeRow.Activity -> if (state.activity.isNotEmpty()) {
                                         item(key = "activity") {
-                                            MediaRow(title = stringResource(R.string.home_activity)) {
+                                            MediaRow(
+                                                title = stringResource(R.string.home_activity),
+                                                state = rowState("activity"),
+                                            ) {
                                                 items(state.activity, key = { it.key }) { title ->
                                                     ActivityCard(
                                                         title,
@@ -452,6 +619,7 @@ fun HomeScreen(
                                                     libraryTitle(library, content.libraries),
                                                 ),
                                                 subtitle = libraryCount(library),
+                                                state = rowState("latest-${library.id}"),
                                             ) {
                                                 items(items, key = { it.id }) { item ->
                                                     PosterFor(
@@ -467,7 +635,10 @@ fun HomeScreen(
 
                                     HomeRow.RecentAlbums -> if (content.recentAlbums.isNotEmpty()) {
                                         item(key = "recent-albums") {
-                                            MediaRow(title = stringResource(R.string.home_recent_albums)) {
+                                            MediaRow(
+                                                title = stringResource(R.string.home_recent_albums),
+                                                state = rowState("recent-albums"),
+                                            ) {
                                                 items(content.recentAlbums, key = { it.id }) { album ->
                                                     PosterFor(
                                                         album,
@@ -482,7 +653,7 @@ fun HomeScreen(
                                     HomeRow.FavoriteSongs -> if (content.favoriteSongs.isNotEmpty()) {
                                         item(key = "favorite-songs") {
                                             val favoritesTitle = stringResource(R.string.home_favorite_songs)
-                                            MediaRow(title = favoritesTitle) {
+                                            MediaRow(title = favoritesTitle, state = rowState("favorite-songs")) {
                                                 items(content.favoriteSongs, key = { it.id }) { track ->
                                                     PosterCard(
                                                         imageUrl = track.coverUrl,
@@ -509,7 +680,10 @@ fun HomeScreen(
                                             }
                                         if (cards.isNotEmpty()) {
                                             item(key = "libraries") {
-                                                MediaRow(title = stringResource(R.string.home_my_media)) {
+                                                MediaRow(
+                                                    title = stringResource(R.string.home_my_media),
+                                                    state = rowState("libraries"),
+                                                ) {
                                                     items(cards, key = { it.id }) { library ->
                                                         // Jellyfin's generated library images carry the name already;
                                                         // a backdrop from the library reads like the design's photo.
@@ -536,7 +710,10 @@ fun HomeScreen(
                                         if (airing.isNotEmpty()) {
                                             item(key = "live-now") {
                                                 val nowMs = rememberLiveClock()
-                                                MediaRow(title = stringResource(R.string.home_live_now)) {
+                                                MediaRow(
+                                                    title = stringResource(R.string.home_live_now),
+                                                    state = rowState("live-now"),
+                                                ) {
                                                     items(airing, key = { it.id }) { channel ->
                                                         OnNowCard(
                                                             channel = channel,
@@ -552,7 +729,10 @@ fun HomeScreen(
 
                                     HomeRow.LiveTvChannels -> if (content.liveChannels.isNotEmpty()) {
                                         item(key = "live-channels") {
-                                            MediaRow(title = stringResource(R.string.home_live_channels)) {
+                                            MediaRow(
+                                                title = stringResource(R.string.home_live_channels),
+                                                state = rowState("live-channels"),
+                                            ) {
                                                 items(content.liveChannels, key = { it.id }) { channel ->
                                                     ChannelCard(
                                                         channel = channel,
@@ -566,7 +746,10 @@ fun HomeScreen(
 
                                     HomeRow.Recordings -> if (content.recordings.isNotEmpty()) {
                                         item(key = "recordings") {
-                                            MediaRow(title = stringResource(R.string.livetv_recordings)) {
+                                            MediaRow(
+                                                title = stringResource(R.string.livetv_recordings),
+                                                state = rowState("recordings"),
+                                            ) {
                                                 items(content.recordings, key = { it.id }) { recording ->
                                                     RecordingCard(
                                                         recording,
@@ -593,16 +776,41 @@ fun HomeScreen(
                             )
                         }
                     }
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides pivot) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                                // With the row focused the buttons don't exist. Recompose them before moving Up.
+                                if (!hasHeader || !browsing) return@onPreviewKeyEvent false
+                                if (event.key != Key.DirectionUp || event.type != KeyEventType.KeyDown) {
+                                    return@onPreviewKeyEvent false
+                                }
+                                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 1 }
+                                if (first == null || first.key != previews[cardKey]?.row) return@onPreviewKeyEvent false
+                                browsing = false
+                                scope.launch {
+                                    if (!pinned) listState.scrollToItem(0)
+                                    requestFocusUntilHeld(
+                                        holds = { spotlightButton == "play" },
+                                        request = { ignoreErrors { playFocus.requestFocus() } },
+                                    )
+                                }
+                                true
+                            },
+                            content = shelves,
+                        )
+                    }
                 }
             }
         }
 
+        val enterAtTop = toTop || navArrival
         TopNav(
             active = NavTarget.Home,
             kinds = LocalLibraryKinds.current,
             userName = state.userName,
             onSelect = viewModel::onNav,
-            down = listFocus,
+            down = if (hasHeader && !browsing && enterAtTop) playFocus else listFocus,
             focusRequester = navFocus,
             modifier = Modifier
                 .align(Alignment.TopCenter)

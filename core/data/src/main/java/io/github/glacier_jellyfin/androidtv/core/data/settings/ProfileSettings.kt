@@ -245,6 +245,7 @@ data class HomeSettings(
     val rows: List<HomeRowChoice> = DefaultHomeRows,
     /** The "My media" cards (library ids) in the order picked; read through [arranged]. */
     val libraryCards: List<Choice> = emptyList(),
+    val spotlightPinned: Boolean = true,
 ) {
     /**
      * Every row once, in the order picked, with "New in" once per library of

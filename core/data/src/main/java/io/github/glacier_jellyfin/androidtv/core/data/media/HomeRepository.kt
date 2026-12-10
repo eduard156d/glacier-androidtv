@@ -27,7 +27,6 @@ import org.jellyfin.sdk.api.client.extensions.userViewApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
-import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
@@ -93,7 +92,7 @@ class HomeRepository @Inject constructor(
             .map { library ->
                 async {
                     library to ageFilter.screen(
-                        latest(session, userId, library).map(mapper::item),
+                        latest(session, userId, library).map(mapper::homeItem),
                     )
                 }
             }
@@ -124,7 +123,7 @@ class HomeRepository @Inject constructor(
 
         val recordings = if (_liveTv.value) {
             runSuspendCatching {
-                ageFilter.screen(liveTvRepository.recordingDtos().newestRecordings(ROW_LIMIT).map(mapper::item))
+                ageFilter.screen(liveTvRepository.recordingDtos().newestRecordings(ROW_LIMIT).map(mapper::homeItem))
             }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -133,7 +132,7 @@ class HomeRepository @Inject constructor(
         HomeContent(
             libraries = libraries,
             continueWatching = ageFilter.screen(
-                mergeContinueWatching(resumeAsync.await(), nextUpAsync.await()).map(mapper::item),
+                mergeContinueWatching(resumeAsync.await(), nextUpAsync.await()).map(mapper::homeItem),
             ),
             latest = latest,
             favorites = favoritesAsync.await(),
@@ -164,7 +163,7 @@ class HomeRepository @Inject constructor(
         if (albumIds.isEmpty()) return emptyList()
         val albums = session.api.libraryApi.getItems(userId = session.userId, ids = albumIds, enableUserData = true)
             .content.items.associateBy { it.id }
-        return albumIds.mapNotNull { albums[it] }.map(mapper::item)
+        return albumIds.mapNotNull { albums[it] }.map(mapper::homeItem)
     }
 
     /** Favorite movies and shows for their home row, newest first; the row follows a favorite set or removed elsewhere. */
@@ -194,7 +193,7 @@ class HomeRepository @Inject constructor(
                 limit = FAVORITES,
             ).content.items
         }
-        return mergeLimited(results, FAVORITES, byDateCreatedDesc).map(mapper::item).let { ageFilter.screen(it) }
+        return mergeLimited(results, FAVORITES, byDateCreatedDesc).map(mapper::homeItem).let { ageFilter.screen(it) }
     }
 
     private suspend fun favoriteSongs(session: Session, mapper: MediaMapper): List<MusicTrack> =
@@ -212,7 +211,7 @@ class HomeRepository @Inject constructor(
     /**
      * The spotlight as Settings › Home asks for it, see [spotlightPool]. "Continue
      * watching" comes from [continueWatching]; the other sources ask the server.
-     * Only titles with a backdrop qualify. No source chosen means no spotlight;
+     * No source chosen means no spotlight;
      * nothing matching falls back to the newest titles of the type, as the
      * design falls back to something rather than nothing.
      */
@@ -231,7 +230,7 @@ class HomeRepository @Inject constructor(
             favorites: Boolean,
             unwatched: Boolean,
         ): List<MediaItem> = spotlightTitles(session, libraries, sort, favorites, unwatched, count)
-            .map(mapper::item)
+            .map(mapper::homeItem)
             .let { ageFilter.screen(it) }
         val unwatched = settings.spotlightUnwatched
 
@@ -239,13 +238,12 @@ class HomeRepository @Inject constructor(
         suspend fun recordingsSpotlight(): List<MediaItem> = runSuspendCatching {
             liveTvRepository.recordingDtos()
                 .spotlightRecordings(settings.spotlightType, unwatched)
-                .map(mapper::item)
-                .filter { it.backdropUrl != null }
+                .map(mapper::homeItem)
                 .let { ageFilter.screen(it) }
                 .take(count)
         }.getOrDefault(emptyList())
         val started = if (SpotlightSource.ContinueWatching in sources) {
-            continueWatching.filter { it.backdropUrl != null && settings.spotlightType.matches(it.kind) }
+            continueWatching.filter { settings.spotlightType.matches(it.kind) }
         } else {
             emptyList()
         }
@@ -279,7 +277,6 @@ class HomeRepository @Inject constructor(
                 includeItemTypes = listOf(library.itemType),
                 isFavorite = true.takeIf { favorites },
                 filters = listOfNotNull(ItemFilter.IS_UNPLAYED.takeIf { unwatched }),
-                imageTypes = listOf(ImageType.BACKDROP),
                 sortBy = listOf(sort),
                 sortOrder = listOf(SortOrder.DESCENDING),
                 fields = FIELDS,

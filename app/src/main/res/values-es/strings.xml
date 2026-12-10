@@ -845,6 +845,8 @@
     <string name="settings_spot_count">Número de títulos</string>
     <string name="settings_spot_count_sub">Los puntos de abajo a la derecha muestran la posición</string>
     <string name="settings_spot_rotation">Cambiar automáticamente</string>
+    <string name="settings_spot_pinned">Fijar la cabecera al desplazarse</string>
+    <string name="settings_spot_pinned_sub">Mantiene la cabecera visible sobre las filas de inicio.</string>
     <string name="settings_spot_rotation_sub">Se detiene en Más info y Favorito, o al elegir un título con Izquierda/Derecha</string>
     <string name="settings_spot_unwatched">Solo sin ver</string>
     <string name="settings_spot_unwatched_sub">Oculta los títulos ya vistos</string>

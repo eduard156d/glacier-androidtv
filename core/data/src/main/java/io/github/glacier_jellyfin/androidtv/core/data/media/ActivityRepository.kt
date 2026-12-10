@@ -149,7 +149,7 @@ class ActivityRepository @Inject constructor(
                 ids = chunk,
                 fields = FIELDS,
                 enableUserData = true,
-            ).content.items.map(mapper::item)
+            ).content.items.map(mapper::homeItem)
         }
         val visible = ageFilter.screen(items).associateBy { it.id }
         val address = session.server.address.trimEnd('/')

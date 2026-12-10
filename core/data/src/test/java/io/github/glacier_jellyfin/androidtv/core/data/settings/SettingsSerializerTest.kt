@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSerializerTest {
@@ -39,6 +40,7 @@ class SettingsSerializerTest {
                     home = HomeSettings(
                         spotlightSources = setOf(SpotlightSource.Random, SpotlightSource.Favorites),
                         spotlightCount = SpotlightCount.N10,
+                        spotlightPinned = false,
                     ),
                 ),
             ),
@@ -79,6 +81,7 @@ class SettingsSerializerTest {
         val json = """{"profiles":{"s/u":{"home":{"spotlightSource":"Favorites"}}}}"""
         val home = SettingsSerializer.readFrom(ByteArrayInputStream(json.toByteArray())).profiles.getValue("s/u").home
         assertEquals(setOf(SpotlightSource.Favorites), home.spotlightSources)
+        assertTrue(home.spotlightPinned)
     }
 
     @Test

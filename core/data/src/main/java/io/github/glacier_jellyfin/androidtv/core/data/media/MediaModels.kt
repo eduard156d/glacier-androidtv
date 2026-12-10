@@ -73,6 +73,9 @@ data class MediaItem(
     val backdropUrl: String?,
     /** Above the profile's age limit: opens only with the PIN (set by [AgeFilter]). */
     val ageLocked: Boolean = false,
+    /** Full-size images for the home preview; only home rows need all the URLs. */
+    val backdropUrls: List<String> = emptyList(),
+    val parentBackdropUrls: List<String> = emptyList(),
 )
 
 /** Everything the home screen shows, loaded in one go. */

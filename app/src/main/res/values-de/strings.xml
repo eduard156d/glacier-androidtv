@@ -160,6 +160,9 @@
     <string name="home_continue_watching">Weiter schauen</string>
     <string name="home_recent_albums">Zuletzt gehört</string>
     <string name="home_favorites">Favoriten</string>
+    <string name="home_because_watched">Weil du %1$s gesehen hast</string>
+    <string name="home_because_favorited">Weil dir %1$s gefällt</string>
+    <string name="home_explore_genre">%1$s entdecken</string>
     <string name="home_favorite_songs">Lieblingssongs</string>
     <string name="home_new_in">Neu in %1$s</string>
     <string name="home_my_media">Meine Medien</string>
@@ -833,6 +836,16 @@
     <string name="settings_episode_images">Folgenbilder</string>
     <string name="settings_episode_images_sub">Folgen zeigen ihr eigenes Bild statt der Serienbilder</string>
     <string name="settings_group_rows">Reihen</string>
+    <string name="settings_history_recommendations">Aus deinem Verlauf</string>
+    <string name="settings_history_recommendations_sub">Ähnlich zu Filmen, die du zuletzt gesehen hast</string>
+    <string name="settings_favorite_recommendations">Ähnlich zu Favoriten</string>
+    <string name="settings_favorite_recommendations_sub">Ähnlich zu Filmen aus deinen Favoriten</string>
+    <string name="settings_genre_recommendations">Genres entdecken</string>
+    <string name="settings_genre_recommendations_sub">Ungesehene Filme aus ausgewählten Genres</string>
+    <string name="settings_recommendation_rows">Anzahl der Reihen</string>
+    <string name="settings_recommendation_rows_sub">Mit 0 blendest du diesen Block aus</string>
+    <string name="settings_recommendation_movies">Filme je Reihe</string>
+    <string name="settings_recommendation_movies_sub">Höchstzahl der Filme in jeder Reihe</string>
     <string name="settings_row_favorites_sub">Zeigt deine Lieblingsfilme und -serien auf der Startseite</string>
     <string name="settings_row_continue_sub">Angefangene Titel und die nächsten Folgen</string>
     <string name="settings_row_latest_sub">Die neuesten Titel dieser Bibliothek</string>

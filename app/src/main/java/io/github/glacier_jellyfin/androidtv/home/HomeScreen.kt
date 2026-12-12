@@ -66,6 +66,7 @@ import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
 import io.github.glacier_jellyfin.androidtv.core.data.media.Library
 import io.github.glacier_jellyfin.androidtv.core.data.media.LibraryKind
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaItem
+import io.github.glacier_jellyfin.androidtv.core.data.media.selectHomeRecommendations
 import io.github.glacier_jellyfin.androidtv.core.data.settings.HomeRow
 import io.github.glacier_jellyfin.androidtv.core.data.settings.arranged
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierColors
@@ -127,7 +128,15 @@ fun HomeScreen(
     var spotIndex by rememberSaveable { mutableIntStateOf(0) }
     val listFocus = remember { FocusRequester() }
     val spotlight = state.spotlight
-    val previews = rememberHomePreviews(state, viewModel)
+    val latestLibraries = state.content?.latestLibraries.orEmpty()
+    val rows = state.settings
+    val homeRows = remember(rows, latestLibraries) {
+        rows.homeRows(latestLibraries.map { it.id.toString() })
+    }
+    val recommendations = remember(state.recommendations, homeRows) {
+        selectHomeRecommendations(state.recommendations, homeRows)
+    }
+    val previews = rememberHomePreviews(state, recommendations, viewModel)
     var cardKey by rememberSaveable { mutableStateOf<String?>(null) }
     var browsing by rememberSaveable { mutableStateOf(false) }
     // Keep cardKey as the Down destination after the header has moved to a Spotlight title.
@@ -420,7 +429,6 @@ fun HomeScreen(
             .then(if (hasHeader) Modifier.background(ImagePageGround) else Modifier),
     ) {
         val content = state.content
-        val rows = state.settings
         when {
             state.loading && content == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SpinningDiamond(110)
@@ -542,9 +550,9 @@ fun HomeScreen(
                                 !pinned -> header()
                             }
                         }
-                        rows.homeRows(content.latestLibraries.map { it.id.toString() }).forEach { choice ->
+                        homeRows.forEach { choice ->
                             if (choice.shown) {
-                                when (choice.row) {
+                                when (val row = choice.row) {
                                     HomeRow.ContinueWatching -> if (content.continueWatching.isNotEmpty()) {
                                         item(key = "continue") {
                                             MediaRow(
@@ -756,6 +764,32 @@ fun HomeScreen(
                                                         // As under Live TV: a recording plays.
                                                         onClick = { viewModel.play(recording) },
                                                         modifier = Modifier.remembered("recording-${recording.id}"),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HomeRow.HistoryRecommendations,
+                                    HomeRow.FavoriteRecommendations,
+                                    HomeRow.GenreRecommendations,
+                                    -> recommendations[row].orEmpty().forEach { recommendation ->
+                                        val key = recommendation.rowKey
+                                        val title = when (row) {
+                                            HomeRow.HistoryRecommendations -> R.string.home_because_watched
+                                            HomeRow.FavoriteRecommendations -> R.string.home_because_favorited
+                                            else -> R.string.home_explore_genre
+                                        }
+                                        item(key = key) {
+                                            MediaRow(
+                                                title = stringResource(title, recommendation.subject),
+                                                state = rowState(key),
+                                            ) {
+                                                items(recommendation.movies, key = { it.id }) { movie ->
+                                                    PosterFor(
+                                                        movie,
+                                                        onClick = { viewModel.openDetails(movie) },
+                                                        modifier = Modifier.remembered("$key-${movie.id}"),
                                                     )
                                                 }
                                             }

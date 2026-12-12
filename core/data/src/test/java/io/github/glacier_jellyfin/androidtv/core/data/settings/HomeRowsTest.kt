@@ -1,6 +1,7 @@
 package io.github.glacier_jellyfin.androidtv.core.data.settings
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +29,9 @@ class HomeRowsTest {
                 "LiveTvOnNow",
                 "LiveTvChannels",
                 "Recordings",
+                "HistoryRecommendations",
+                "FavoriteRecommendations",
+                "GenreRecommendations",
             ),
             HomeSettings().order(),
         )
@@ -51,6 +55,9 @@ class HomeRowsTest {
                 "LiveTvOnNow",
                 "LiveTvChannels",
                 "Recordings",
+                "HistoryRecommendations",
+                "FavoriteRecommendations",
+                "GenreRecommendations",
             ),
             settings.order(),
         )
@@ -73,11 +80,14 @@ class HomeRowsTest {
                 "LiveTvOnNow",
                 "LiveTvChannels",
                 "Recordings",
+                "HistoryRecommendations",
+                "FavoriteRecommendations",
+                "GenreRecommendations",
             ),
             settings.withRowMoved("Latest:shows", -1, libraries).order(),
         )
         assertEquals(settings.order(), settings.withRowMoved("ContinueWatching", -1, libraries).order())
-        assertEquals(settings.order(), settings.withRowMoved("Recordings", 1, libraries).order())
+        assertEquals(settings.order(), settings.withRowMoved("GenreRecommendations", 1, libraries).order())
     }
 
     @Test
@@ -99,6 +109,9 @@ class HomeRowsTest {
                 "LiveTvOnNow",
                 "LiveTvChannels",
                 "Recordings",
+                "HistoryRecommendations",
+                "FavoriteRecommendations",
+                "GenreRecommendations",
             ),
             HomeSettings().withRowMoved("Libraries", -1, libraries, noMusic).order(),
         )
@@ -123,6 +136,9 @@ class HomeRowsTest {
                 "LiveTvOnNow",
                 "LiveTvChannels",
                 "Recordings",
+                "HistoryRecommendations",
+                "FavoriteRecommendations",
+                "GenreRecommendations",
             ),
             withMusic.map { it.id },
         )
@@ -153,14 +169,17 @@ class HomeRowsTest {
     }
 
     @Test
-    fun `rows saved before the recordings row existed get it last, shown`() = runTest {
+    fun `rows saved before the recordings row existed get it before the recommendations, shown`() = runTest {
         val old = """{"profiles":{"s|u":{"home":{"rows":[
             {"row":"Libraries"},{"row":"ContinueWatching"},{"row":"LiveTvOnNow"},{"row":"LiveTvChannels"}
         ]}}}}"""
         val home = SettingsSerializer.readFrom(ByteArrayInputStream(old.toByteArray())).profiles.values.single().home
         val rows = home.homeRows(libraries)
-        assertEquals("Recordings", rows.last().id)
-        assertEquals(true, rows.last().shown)
+        assertEquals(
+            listOf("Recordings", "HistoryRecommendations", "FavoriteRecommendations", "GenreRecommendations"),
+            rows.takeLast(4).map { it.id },
+        )
+        assertEquals(true, rows.first { it.row == HomeRow.Recordings }.shown)
         assertEquals(
             listOf("Libraries", "ContinueWatching", "LiveTvOnNow", "LiveTvChannels"),
             rows.map { it.id }.take(4),
@@ -176,5 +195,37 @@ class HomeRowsTest {
         val rows = home.homeRows(libraries)
         assertEquals(listOf("Libraries", "ContinueWatching", "Favorites", "Activity"), rows.map { it.id }.take(4))
         assertEquals(true, rows[3].shown)
+    }
+
+    @Test
+    fun `recommendation limits can hide a block and are independent of its position`() {
+        val row = HomeRow.GenreRecommendations
+        val settings = HomeSettings().withRecommendationLimits(row, libraries, rows = 4, movies = 16)
+        val moved = settings.withRowMoved(row.name, -1, libraries)
+        assertEquals(HomeRecommendationLimits(4, 16), moved.recommendationLimits()[row])
+        assertEquals(settings.recommendationLimits(), moved.recommendationLimits())
+
+        val hidden = moved.withRecommendationLimits(row, libraries, rows = 0)
+        assertFalse(row in hidden.recommendationLimits())
+        val restored = hidden.withRowShown(row.name, true, libraries)
+        assertEquals(HomeRecommendationLimits(4, 16), restored.recommendationLimits()[row])
+    }
+
+    @Test
+    fun `recommendation choices are saved separately for each profile`() = runTest {
+        val row = HomeRow.HistoryRecommendations
+        val first = HomeSettings().withRecommendationLimits(row, libraries, rows = 2, movies = 16)
+        val second = HomeSettings().withRecommendationLimits(row, libraries, rows = 0)
+        val profiles = mapOf(
+            "server/first" to ProfileSettings(home = first),
+            "server/second" to ProfileSettings(home = second),
+        )
+        val output = ByteArrayOutputStream()
+        SettingsSerializer.writeTo(SettingsState(profiles = profiles), output)
+        val saved = SettingsSerializer.readFrom(ByteArrayInputStream(output.toByteArray()))
+
+        val firstLimits = saved.profiles.getValue("server/first").home.recommendationLimits()
+        assertEquals(HomeRecommendationLimits(2, 16), firstLimits[row])
+        assertFalse(row in saved.profiles.getValue("server/second").home.recommendationLimits())
     }
 }

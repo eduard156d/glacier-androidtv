@@ -160,6 +160,9 @@
     <string name="home_continue_watching">Verder kijken</string>
     <string name="home_recent_albums">Onlangs afgespeeld</string>
     <string name="home_favorites">Favorieten</string>
+    <string name="home_because_watched">Omdat je %1$s hebt gekeken</string>
+    <string name="home_because_favorited">Omdat je %1$s leuk vond</string>
+    <string name="home_explore_genre">Ontdek %1$s</string>
     <string name="home_favorite_songs">Favoriete nummers</string>
     <string name="home_new_in">Nieuw in %1$s</string>
     <string name="home_my_media">Mijn media</string>
@@ -794,6 +797,16 @@
     <string name="settings_episode_images">Afbeeldingen van afleveringen</string>
     <string name="settings_episode_images_sub">Afleveringen tonen hun eigen afbeelding in plaats van die van de serie</string>
     <string name="settings_group_rows">Rijen</string>
+    <string name="settings_history_recommendations">Uit je kijkgeschiedenis</string>
+    <string name="settings_history_recommendations_sub">Films die lijken op wat je onlangs hebt bekeken</string>
+    <string name="settings_favorite_recommendations">Vergelijkbaar met favorieten</string>
+    <string name="settings_favorite_recommendations_sub">Films die lijken op films uit je favorieten</string>
+    <string name="settings_genre_recommendations">Ontdek genres</string>
+    <string name="settings_genre_recommendations_sub">Onbekeken films uit geselecteerde genres</string>
+    <string name="settings_recommendation_rows">Aantal rijen</string>
+    <string name="settings_recommendation_rows_sub">Kies 0 om dit blok te verbergen</string>
+    <string name="settings_recommendation_movies">Films per rij</string>
+    <string name="settings_recommendation_movies_sub">Maximaal aantal films per rij</string>
     <string name="settings_row_favorites_sub">Toont je favoriete films en series op het startscherm</string>
     <string name="settings_row_continue_sub">Titels die je begonnen bent en de volgende afleveringen</string>
     <string name="settings_row_latest_sub">De nieuwste titels van deze bibliotheek</string>

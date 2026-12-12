@@ -21,8 +21,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import io.github.glacier_jellyfin.androidtv.R
+import io.github.glacier_jellyfin.androidtv.core.data.media.HomeRecommendation
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
 import io.github.glacier_jellyfin.androidtv.core.data.media.MediaItem
+import io.github.glacier_jellyfin.androidtv.core.data.settings.HomeRow
 import io.github.glacier_jellyfin.androidtv.core.designsystem.ActionButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierColors
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierText
@@ -49,12 +51,18 @@ internal sealed interface HomeHeaderPreview {
     ) : HomeHeaderPreview
 }
 
+internal val HomeRecommendation.rowKey: String get() = "${block.name}-$id"
+
 @Composable
-internal fun rememberHomePreviews(state: HomeState, viewModel: HomeViewModel): Map<String, HomeHeaderPreview> {
+internal fun rememberHomePreviews(
+    state: HomeState,
+    recommendations: Map<HomeRow, List<HomeRecommendation>>,
+    viewModel: HomeViewModel,
+): Map<String, HomeHeaderPreview> {
     val content = state.content ?: return emptyMap()
     val songsTitle = stringResource(R.string.home_favorite_songs)
     val libraryNames = content.libraries.map { libraryTitle(it, content.libraries) }
-    return remember(content, state.activity, libraryNames, songsTitle, viewModel) {
+    return remember(content, state.activity, recommendations, libraryNames, songsTitle, viewModel) {
         buildMap {
             fun title(
                 row: String,
@@ -80,6 +88,10 @@ internal fun rememberHomePreviews(state: HomeState, viewModel: HomeViewModel): M
             content.latest.forEach { (library, titles) ->
                 val row = "latest-${library.id}"
                 titles.forEach { title(row, "$row-${it.id}", it) }
+            }
+            recommendations.values.flatten().forEach { recommendation ->
+                val row = recommendation.rowKey
+                recommendation.movies.forEach { title(row, "$row-${it.id}", it) }
             }
             content.recentAlbums.forEach { title("recent-albums", "recent-${it.id}", it) }
             content.recordings.forEach { title("recordings", "recording-${it.id}", it) }

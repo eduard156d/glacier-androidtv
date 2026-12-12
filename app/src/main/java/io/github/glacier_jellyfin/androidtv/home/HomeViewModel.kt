@@ -13,6 +13,8 @@ import io.github.glacier_jellyfin.androidtv.core.data.media.ActivityTitle
 import io.github.glacier_jellyfin.androidtv.core.data.media.AgeFilter
 import io.github.glacier_jellyfin.androidtv.core.data.media.DetailRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.HomeContent
+import io.github.glacier_jellyfin.androidtv.core.data.media.HomeRecommendation
+import io.github.glacier_jellyfin.androidtv.core.data.media.HomeRecommendationsRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.HomeRepository
 import io.github.glacier_jellyfin.androidtv.core.data.media.ItemKind
 import io.github.glacier_jellyfin.androidtv.core.data.media.Library
@@ -43,6 +45,7 @@ import io.github.glacier_jellyfin.androidtv.ui.UiEvent
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +68,7 @@ data class HomeState(
     /** Cards of "What others are watching", already without the people Settings › Activity hides. */
     val activity: List<ActivityTitle> = emptyList(),
     val activityAvatars: Boolean = true,
+    val recommendations: List<HomeRecommendation> = emptyList(),
 )
 
 @HiltViewModel
@@ -78,6 +82,7 @@ class HomeViewModel @Inject constructor(
     private val details: DetailRepository,
     private val music: MusicController,
     private val activityFeed: ActivityRepository,
+    private val recommendationsRepository: HomeRecommendationsRepository,
     launches: HomeLaunches,
 ) : ViewModel() {
 
@@ -91,6 +96,7 @@ class HomeViewModel @Inject constructor(
     val state: StateFlow<HomeState> = _state.asStateFlow()
 
     private var activityEntries: List<ActivityEntry>? = null
+    private var recommendationsJob: Job? = null
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -125,6 +131,7 @@ class HomeViewModel @Inject constructor(
                 val previous = _state.value.settings
                 if (home == previous) return@collect
                 _state.update { it.copy(settings = home) }
+                if (home.recommendationLimits() != previous.recommendationLimits()) refreshRecommendations()
                 // Changing the layout or the rotation timer keeps the titles already chosen.
                 val filtersChanged = home.spotlightType != previous.spotlightType ||
                     home.spotlightUnwatched != previous.spotlightUnwatched
@@ -207,6 +214,7 @@ class HomeViewModel @Inject constructor(
             runSuspendCatching { repository.load() }
                 .onSuccess { content ->
                     _state.update { it.copy(content = content) }
+                    refreshRecommendations()
                     // Only "continue watching" follows what was just watched; the other sources stay put.
                     if (SpotlightSource.ContinueWatching in _state.value.settings.spotlightSources) {
                         updateSpotlight(content)
@@ -216,8 +224,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Only the favorites row; the rest of the page stays as it is. */
+    /** A favorite changes both the favorites row and the inputs for recommendations. */
     private fun refreshFavorites() {
+        refreshRecommendations()
         viewModelScope.launch {
             runSuspendCatching { repository.favorites() }
                 .onSuccess { favorites -> _state.update { it.copy(content = it.content?.copy(favorites = favorites)) } }
@@ -232,11 +241,23 @@ class HomeViewModel @Inject constructor(
                 .onSuccess { content ->
                     val spotlight = spotlightOf(content, _state.value.settings)
                     _state.update { it.copy(loading = false, content = content, spotlight = spotlight) }
+                    refreshRecommendations()
                 }
                 .onFailure { error ->
                     Log.w(TAG, "Loading home failed", error)
                     _state.update { it.copy(loading = false, failed = true) }
                 }
+        }
+    }
+
+    private fun refreshRecommendations() {
+        val state = _state.value
+        val libraries = state.content?.libraries ?: return
+        val limits = state.settings.recommendationLimits()
+        recommendationsJob?.cancel()
+        recommendationsJob = viewModelScope.launch {
+            val recommendations = recommendationsRepository.load(libraries, limits)
+            _state.update { it.copy(recommendations = recommendations) }
         }
     }
 
@@ -277,6 +298,7 @@ class HomeViewModel @Inject constructor(
         state.copy(
             spotlight = state.spotlight.map(map),
             activity = state.activity.map { it.copy(item = map(it.item)) },
+            recommendations = state.recommendations.map { it.copy(movies = it.movies.map(map)) },
             content = state.content?.let { content ->
                 content.copy(
                     continueWatching = content.continueWatching.map(map),

@@ -162,6 +162,9 @@
     <string name="home_continue_watching">Continuar assistindo</string>
     <string name="home_recent_albums">Tocados recentemente</string>
     <string name="home_favorites">Favoritos</string>
+    <string name="home_because_watched">Porque você assistiu a %1$s</string>
+    <string name="home_because_favorited">Porque você gostou de %1$s</string>
+    <string name="home_explore_genre">Explore %1$s</string>
     <string name="home_favorite_songs">Músicas favoritas</string>
     <string name="home_new_in">Novidades em %1$s</string>
     <string name="home_my_media">Minha mídia</string>
@@ -854,6 +857,16 @@
     <string name="settings_episode_images">Imagens dos episódios</string>
     <string name="settings_episode_images_sub">Os episódios mostram a própria imagem em vez da imagem da série</string>
     <string name="settings_group_rows">Linhas</string>
+    <string name="settings_history_recommendations">Do seu histórico</string>
+    <string name="settings_history_recommendations_sub">Filmes parecidos com os que você assistiu recentemente</string>
+    <string name="settings_favorite_recommendations">Parecidos com seus favoritos</string>
+    <string name="settings_favorite_recommendations_sub">Filmes parecidos com os que você adicionou aos favoritos</string>
+    <string name="settings_genre_recommendations">Explorar gêneros</string>
+    <string name="settings_genre_recommendations_sub">Filmes ainda não assistidos de gêneros selecionados</string>
+    <string name="settings_recommendation_rows">Número de linhas</string>
+    <string name="settings_recommendation_rows_sub">Escolha 0 para ocultar este bloco</string>
+    <string name="settings_recommendation_movies">Filmes por linha</string>
+    <string name="settings_recommendation_movies_sub">Número máximo de filmes por linha</string>
     <string name="settings_row_favorites_sub">Mostra seus filmes e séries favoritos na tela inicial</string>
     <string name="settings_row_continue_sub">Títulos que você começou e os próximos episódios</string>
     <string name="settings_row_latest_sub">Os títulos mais novos desta biblioteca</string>

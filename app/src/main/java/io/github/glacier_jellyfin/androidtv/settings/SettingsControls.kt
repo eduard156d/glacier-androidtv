@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import io.github.glacier_jellyfin.androidtv.R
+import io.github.glacier_jellyfin.androidtv.core.data.settings.HomeRecommendationLimits
 import io.github.glacier_jellyfin.androidtv.core.data.settings.Language
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SubtitleEdge
 import io.github.glacier_jellyfin.androidtv.core.data.settings.SubtitlePosition
@@ -92,6 +96,7 @@ import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierShapes
 import io.github.glacier_jellyfin.androidtv.core.designsystem.GlacierText
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalAccent
 import io.github.glacier_jellyfin.androidtv.core.designsystem.LocalReduceMotion
+import io.github.glacier_jellyfin.androidtv.core.designsystem.ModalSheet
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillButton
 import io.github.glacier_jellyfin.androidtv.core.designsystem.PillShape
 import io.github.glacier_jellyfin.androidtv.core.designsystem.focusFrame
@@ -456,6 +461,92 @@ internal fun ChoicesDialog(
             }
         }
     }
+}
+
+@Composable
+internal fun RecommendationLimitsDialog(
+    title: String,
+    rows: Int,
+    movies: Int,
+    maxRows: Int,
+    onDone: (Int, Int) -> Unit,
+) {
+    var rowCount by remember { mutableIntStateOf(rows) }
+    var movieCount by remember { mutableIntStateOf(movies) }
+    val done = { onDone(rowCount, movieCount) }
+    ModalSheet(onDismiss = done, width = 820) {
+        Text(title, Modifier.fillMaxWidth(), style = GlacierText.display(30), color = GlacierColors.Ice)
+        NumberSelector(
+            label = stringResource(R.string.settings_recommendation_rows),
+            sub = stringResource(R.string.settings_recommendation_rows_sub),
+            value = rowCount,
+            range = 0..maxRows,
+            onSelect = { rowCount = it },
+            initialFocus = true,
+        )
+        NumberSelector(
+            label = stringResource(R.string.settings_recommendation_movies),
+            sub = stringResource(R.string.settings_recommendation_movies_sub),
+            value = movieCount,
+            range = 1..HomeRecommendationLimits.MAX_MOVIES,
+            onSelect = { movieCount = it },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            PillButton(stringResource(R.string.settings_cards_done), onClick = done, primary = true)
+        }
+    }
+}
+
+@Composable
+private fun NumberSelector(
+    label: String,
+    sub: String,
+    value: Int,
+    range: IntRange,
+    onSelect: (Int) -> Unit,
+    initialFocus: Boolean = false,
+) {
+    val decrease = remember { FocusRequester() }
+    val increase = remember { FocusRequester() }
+    LaunchedEffect(initialFocus) {
+        if (initialFocus) {
+            withFrameNanos { }
+            ignoreErrors { (if (value < range.last) increase else decrease).requestFocus() }
+        }
+    }
+    OptionCard(label, sub, trailing = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillButton(
+                text = "−",
+                onClick = {
+                    if (value - 1 == range.first) ignoreErrors { increase.requestFocus() }
+                    onSelect(value - 1)
+                },
+                modifier = Modifier.focusRequester(decrease).semantics { contentDescription = "$label −" },
+                height = 50,
+                width = 92,
+                enabled = value > range.first,
+            )
+            Text(
+                value.toString(),
+                Modifier.width(42.dp),
+                color = GlacierColors.Ice,
+                style = GlacierText.body(22, FontWeight.SemiBold),
+                textAlign = TextAlign.Center,
+            )
+            PillButton(
+                text = "+",
+                onClick = {
+                    if (value + 1 == range.last) ignoreErrors { decrease.requestFocus() }
+                    onSelect(value + 1)
+                },
+                modifier = Modifier.focusRequester(increase).semantics { contentDescription = "$label +" },
+                height = 50,
+                width = 92,
+                enabled = value < range.last,
+            )
+        }
+    })
 }
 
 /** The on/off switch: accent track when on, the knob slides across. */

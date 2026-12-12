@@ -165,6 +165,9 @@
     <string name="home_continue_watching">Continue watching</string>
     <string name="home_recent_albums">Recently played</string>
     <string name="home_favorites">Favorites</string>
+    <string name="home_because_watched">Because you watched %1$s</string>
+    <string name="home_because_favorited">Because you liked %1$s</string>
+    <string name="home_explore_genre">Explore %1$s</string>
     <string name="home_favorite_songs">Favorite songs</string>
     <string name="home_new_in">New in %1$s</string>
     <string name="home_my_media">My media</string>
@@ -840,6 +843,16 @@
     <string name="settings_episode_images">Episode images</string>
     <string name="settings_episode_images_sub">Episodes show their own image instead of the series art</string>
     <string name="settings_group_rows">Rows</string>
+    <string name="settings_history_recommendations">From your watch history</string>
+    <string name="settings_history_recommendations_sub">Similar to movies you watched recently</string>
+    <string name="settings_favorite_recommendations">Similar to favorites</string>
+    <string name="settings_favorite_recommendations_sub">Similar to movies you added to favorites</string>
+    <string name="settings_genre_recommendations">Explore genres</string>
+    <string name="settings_genre_recommendations_sub">Unwatched movies from selected genres</string>
+    <string name="settings_recommendation_rows">Number of rows</string>
+    <string name="settings_recommendation_rows_sub">Choose 0 to hide this block</string>
+    <string name="settings_recommendation_movies">Movies per row</string>
+    <string name="settings_recommendation_movies_sub">Maximum number of movies in each row</string>
     <string name="settings_row_favorites_sub">Shows your favorite movies and shows on the home screen</string>
     <string name="settings_row_continue_sub">Titles you started and the next episodes</string>
     <string name="settings_row_latest_sub">The newest titles of this library</string>

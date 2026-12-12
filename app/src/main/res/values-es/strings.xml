@@ -162,6 +162,9 @@
     <string name="home_continue_watching">Seguir viendo</string>
     <string name="home_recent_albums">Escuchado recientemente</string>
     <string name="home_favorites">Favoritos</string>
+    <string name="home_because_watched">Porque viste %1$s</string>
+    <string name="home_because_favorited">Porque te gustó %1$s</string>
+    <string name="home_explore_genre">Explora %1$s</string>
     <string name="home_favorite_songs">Canciones favoritas</string>
     <string name="home_new_in">Novedades en %1$s</string>
     <string name="home_my_media">Mis medios</string>
@@ -854,6 +857,16 @@
     <string name="settings_episode_images">Imágenes de episodios</string>
     <string name="settings_episode_images_sub">Los episodios muestran su propia imagen en lugar de la de la serie</string>
     <string name="settings_group_rows">Filas</string>
+    <string name="settings_history_recommendations">De tu historial</string>
+    <string name="settings_history_recommendations_sub">Películas similares a las que viste hace poco</string>
+    <string name="settings_favorite_recommendations">Similares a tus favoritos</string>
+    <string name="settings_favorite_recommendations_sub">Películas similares a las que añadiste a favoritos</string>
+    <string name="settings_genre_recommendations">Explorar géneros</string>
+    <string name="settings_genre_recommendations_sub">Películas sin ver de géneros seleccionados</string>
+    <string name="settings_recommendation_rows">Número de filas</string>
+    <string name="settings_recommendation_rows_sub">Elige 0 para ocultar este bloque</string>
+    <string name="settings_recommendation_movies">Películas por fila</string>
+    <string name="settings_recommendation_movies_sub">Número máximo de películas en cada fila</string>
     <string name="settings_row_favorites_sub">Muestra tus películas y series favoritas en la pantalla de inicio</string>
     <string name="settings_row_continue_sub">Títulos que empezaste y los siguientes episodios</string>
     <string name="settings_row_latest_sub">Los títulos más nuevos de esta biblioteca</string>

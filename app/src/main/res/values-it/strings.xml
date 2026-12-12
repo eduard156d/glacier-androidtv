@@ -162,6 +162,9 @@
     <string name="home_continue_watching">Continua a guardare</string>
     <string name="home_recent_albums">Ascoltati di recente</string>
     <string name="home_favorites">Preferiti</string>
+    <string name="home_because_watched">Perché hai guardato %1$s</string>
+    <string name="home_because_favorited">Perché ti è piaciuto %1$s</string>
+    <string name="home_explore_genre">Esplora %1$s</string>
     <string name="home_favorite_songs">Brani preferiti</string>
     <string name="home_new_in">Novità in %1$s</string>
     <string name="home_my_media">I miei contenuti</string>
@@ -815,6 +818,16 @@
     <string name="settings_episode_images">Immagini degli episodi</string>
     <string name="settings_episode_images_sub">Gli episodi mostrano la propria immagine invece di quella della serie</string>
     <string name="settings_group_rows">Righe</string>
+    <string name="settings_history_recommendations">Dalla tua cronologia</string>
+    <string name="settings_history_recommendations_sub">Film simili a quelli che hai guardato di recente</string>
+    <string name="settings_favorite_recommendations">Simili ai preferiti</string>
+    <string name="settings_favorite_recommendations_sub">Film simili a quelli che hai aggiunto ai preferiti</string>
+    <string name="settings_genre_recommendations">Esplora i generi</string>
+    <string name="settings_genre_recommendations_sub">Film non visti di generi selezionati</string>
+    <string name="settings_recommendation_rows">Numero di righe</string>
+    <string name="settings_recommendation_rows_sub">Scegli 0 per nascondere questo blocco</string>
+    <string name="settings_recommendation_movies">Film per riga</string>
+    <string name="settings_recommendation_movies_sub">Numero massimo di film per riga</string>
     <string name="settings_row_favorites_sub">Mostra nella Home i tuoi film e le tue serie preferiti</string>
     <string name="settings_row_continue_sub">I titoli che hai iniziato e i prossimi episodi</string>
     <string name="settings_row_latest_sub">I titoli più recenti di questa libreria</string>

@@ -363,8 +363,7 @@ fun SettingsScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: SettingsVi
     val direction = LocalLayoutDirection.current
     // The home row lifted with its grip in Settings › Home: Up and Down move it until OK or Back.
     var movingRow by remember { mutableStateOf<String?>(null) }
-    // A list in a dialog ("My media" cards, favorites rows), opened with the pill on its row;
-    // closing it returns to that pill.
+    // Closing a row's configuration dialog returns to the pill that opened it.
     var openList by remember { mutableStateOf<ListDialog?>(null) }
     var lastList by remember { mutableStateOf<ListDialog?>(null) }
     val listFocus = remember { ListDialog.entries.associateWith { FocusRequester() } }
@@ -529,7 +528,7 @@ fun SettingsScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: SettingsVi
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 34.dp),
         )
 
-        when (openList) {
+        when (val dialog = openList) {
             ListDialog.LibraryCards -> {
                 val allLibraries by viewModel.libraries.collectAsStateWithLifecycle()
                 val ids = allLibraries.map { it.id.toString() }
@@ -562,6 +561,37 @@ fun SettingsScreen(onNavigate: (UiEvent.Navigate) -> Unit, viewModel: SettingsVi
                         }
                     },
                     onDismiss = { openList = null },
+                )
+            }
+
+            ListDialog.HistoryRecommendations,
+            ListDialog.FavoriteRecommendations,
+            ListDialog.GenreRecommendations,
+            -> {
+                val row = checkNotNull(dialog.recommendationRow)
+                val libraries by viewModel.latestLibraries.collectAsStateWithLifecycle()
+                val ids = libraries.map { it.id.toString() }
+                val choice = state.profile.home.homeRows(ids).first { it.row == row }
+                val limits = checkNotNull(choice.recommendationLimits)
+                val shownRows = if (choice.shown) limits.rows else 0
+                RecommendationLimitsDialog(
+                    title = stringResource(rowTexts.getValue(row).first),
+                    rows = shownRows,
+                    movies = limits.movies,
+                    maxRows = row.maxRecommendationRows,
+                    onDone = { count, movies ->
+                        if (count != shownRows || movies != limits.movies) {
+                            viewModel.updateHome {
+                                it.withRecommendationLimits(
+                                    row,
+                                    ids,
+                                    rows = count.takeIf { it != shownRows },
+                                    movies = movies.takeIf { it != limits.movies },
+                                )
+                            }
+                        }
+                        openList = null
+                    },
                 )
             }
 
@@ -874,8 +904,9 @@ private fun rows(
         viewModel,
         movingRow,
         onMovingRow,
-        listFocus.getValue(ListDialog.LibraryCards),
-    ) { onOpenList(ListDialog.LibraryCards) }
+        listFocus,
+        onOpenList,
+    )
 
     SettingsCategory.Activity -> activityRows(
         state,
@@ -1180,8 +1211,8 @@ private fun homeRows(
     viewModel: SettingsViewModel,
     moving: String?,
     onMoving: (String?) -> Unit,
-    libraryCardsFocus: FocusRequester,
-    onLibraryCards: () -> Unit,
+    listFocus: Map<ListDialog, FocusRequester>,
+    onOpenList: (ListDialog) -> Unit,
 ): List<SettingGroup> {
     val home = state.profile.home
     // The Live TV rows and the recordings only on servers with Live TV.
@@ -1196,12 +1227,13 @@ private fun homeRows(
     val on = home.spotlightSources.isNotEmpty()
     // The music rows only exist on servers with a music library.
     val hasMusic = LibraryKind.Music in LocalLibraryKinds.current
+    val hasMovies = LibraryKind.Movies in LocalLibraryKinds.current
     val visible = { choice: HomeRowChoice ->
         when (choice.row) {
             HomeRow.RecentAlbums, HomeRow.FavoriteSongs -> hasMusic
             HomeRow.LiveTvOnNow, HomeRow.LiveTvChannels, HomeRow.Recordings -> hasLiveTv
             HomeRow.Activity -> state.activityAvailable
-            else -> true
+            else -> choice.recommendationLimits == null || hasMovies
         }
     }
     val libraries by viewModel.latestLibraries.collectAsStateWithLifecycle()
@@ -1215,6 +1247,7 @@ private fun homeRows(
         pluralStringResource(R.plurals.settings_cards_some, cards.size, shownCards, cards.size)
     }
     val libraryIds = libraries.map { it.id.toString() }
+    val choices = home.homeRows(libraryIds).filter(visible)
     return listOf(
         SettingGroup(
             stringResource(R.string.settings_group_spotlight),
@@ -1305,10 +1338,22 @@ private fun homeRows(
         ),
         SettingGroup(
             stringResource(R.string.settings_group_rows),
-            home.homeRows(libraryIds).filter(visible).mapNotNull { choice ->
+            choices.mapNotNull { choice ->
                 val row = choice.row ?: return@mapNotNull null
                 val id = choice.id
                 val (label, sub) = rowTexts.getValue(row)
+                val dialog = if (row == HomeRow.Libraries) {
+                    ListDialog.LibraryCards
+                } else {
+                    ListDialog.entries.firstOrNull { it.recommendationRow == row }
+                }
+                val limits = choice.recommendationLimits
+                val configureValue = when {
+                    row == HomeRow.Libraries -> cardsValue
+                    limits == null -> ""
+                    !choice.shown || limits.rows == 0 -> stringResource(R.string.settings_off)
+                    else -> "${limits.rows} × ${limits.movies}"
+                }
                 SettingRow.Movable(
                     if (row == HomeRow.Latest) {
                         stringResource(
@@ -1328,9 +1373,9 @@ private fun homeRows(
                     onMove = { by -> viewModel.updateHome { it.withRowMoved(id, by, libraryIds, visible) } },
                     dimmed = moving != null && moving != id,
                     key = "row-$id",
-                    onConfigure = onLibraryCards.takeIf { row == HomeRow.Libraries },
-                    configureValue = if (row == HomeRow.Libraries) cardsValue else "",
-                    configureFocus = libraryCardsFocus.takeIf { row == HomeRow.Libraries },
+                    onConfigure = dialog?.let { { onOpenList(it) } },
+                    configureValue = configureValue,
+                    configureFocus = dialog?.let(listFocus::getValue),
                 )
             },
         ),
@@ -2049,9 +2094,12 @@ private class PinOrigins {
     fun restore(): Boolean = last?.let { runCatching { of(it).requestFocus() }.getOrDefault(false) } == true
 }
 
-/** The lists Settings opens in a dialog from a pill on their row. */
-private enum class ListDialog {
+/** The dialogs Settings opens from a pill on their row. */
+private enum class ListDialog(val recommendationRow: HomeRow? = null) {
     LibraryCards,
+    HistoryRecommendations(HomeRow.HistoryRecommendations),
+    FavoriteRecommendations(HomeRow.FavoriteRecommendations),
+    GenreRecommendations(HomeRow.GenreRecommendations),
     FavoriteRows,
     PhotoCustom,
     PhotoBigDataCloud,
@@ -2071,6 +2119,12 @@ private val rowTexts = mapOf(
     HomeRow.LiveTvOnNow to (R.string.home_live_now to R.string.settings_row_live_now_sub),
     HomeRow.LiveTvChannels to (R.string.home_live_channels to R.string.settings_row_live_channels_sub),
     HomeRow.Recordings to (R.string.livetv_recordings to R.string.settings_row_recordings_sub),
+    HomeRow.HistoryRecommendations to
+        (R.string.settings_history_recommendations to R.string.settings_history_recommendations_sub),
+    HomeRow.FavoriteRecommendations to
+        (R.string.settings_favorite_recommendations to R.string.settings_favorite_recommendations_sub),
+    HomeRow.GenreRecommendations to
+        (R.string.settings_genre_recommendations to R.string.settings_genre_recommendations_sub),
 )
 
 /** Languages of Glacier itself, each named in its own language. */

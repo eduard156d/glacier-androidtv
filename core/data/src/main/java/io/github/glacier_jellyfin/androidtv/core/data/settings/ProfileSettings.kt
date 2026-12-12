@@ -266,7 +266,43 @@ data class HomeSettings(
         id: String,
         shown: Boolean,
         libraries: List<String>,
-    ): HomeSettings = copy(rows = arranged(libraries).map { if (it.id == id) it.copy(shown = shown) else it })
+    ): HomeSettings = copy(
+        rows = arranged(libraries).map { choice ->
+            if (choice.id != id) return@map choice
+            val limits = choice.recommendationLimits
+            val recommendations = if (shown && limits?.rows == 0) {
+                limits.copy(rows = choice.row?.defaultRecommendationRows ?: 1)
+            } else {
+                choice.recommendations
+            }
+            choice.copy(shown = shown, recommendations = recommendations)
+        },
+    )
+
+    fun withRecommendationLimits(
+        row: HomeRow,
+        libraries: List<String>,
+        rows: Int? = null,
+        movies: Int? = null,
+    ): HomeSettings = copy(
+        rows = arranged(libraries).map { choice ->
+            if (choice.row != row) return@map choice
+            val limits = choice.recommendationLimits ?: return@map choice
+            choice.copy(
+                shown = rows?.let { it > 0 } ?: choice.shown,
+                recommendations = limits.copy(rows = rows ?: limits.rows, movies = movies ?: limits.movies),
+            )
+        },
+    )
+
+    /** The enabled blocks and their limits, independent of how the blocks are ordered. */
+    fun recommendationLimits(): Map<HomeRow, HomeRecommendationLimits> = buildMap {
+        for (choice in homeRows(emptyList())) {
+            val row = choice.row
+            val limits = choice.activeRecommendationLimits
+            if (row != null && limits != null) put(row, limits)
+        }
+    }
 
     /**
      * The row [id] swapped with its neighbour [by] steps away (-1 up, 1 down),
@@ -349,7 +385,7 @@ private fun <T> List<T>.swapped(
 
 /** The rows of the home screen below the spotlight; each shows only when it has something in it. */
 @Serializable
-enum class HomeRow {
+enum class HomeRow(val maxRecommendationRows: Int = 0, val defaultRecommendationRows: Int = 0) {
     ContinueWatching,
     Favorites,
     Activity,
@@ -360,6 +396,9 @@ enum class HomeRow {
     LiveTvOnNow,
     LiveTvChannels,
     Recordings,
+    HistoryRecommendations(maxRecommendationRows = 7, defaultRecommendationRows = 1),
+    FavoriteRecommendations(maxRecommendationRows = 10, defaultRecommendationRows = 1),
+    GenreRecommendations(maxRecommendationRows = 4, defaultRecommendationRows = 4),
 }
 
 /** One home row, switched on or off. */
@@ -370,11 +409,32 @@ data class HomeRowChoice(
     val shown: Boolean = true,
     /** "New in" of this library (id). Without one it marks where libraries without an entry of their own go. */
     val library: String? = null,
+    val recommendations: HomeRecommendationLimits? = null,
 ) {
     /** Names the row in the settings, e.g. "Latest:<library id>". */
     val id: String get() = row?.name.orEmpty() + library?.let { ":$it" }.orEmpty()
 
+    val recommendationLimits: HomeRecommendationLimits?
+        get() {
+            val type = row?.takeIf { it.maxRecommendationRows > 0 } ?: return null
+            val limits = recommendations ?: HomeRecommendationLimits(rows = type.defaultRecommendationRows)
+            return limits.copy(
+                rows = limits.rows.coerceIn(0, type.maxRecommendationRows),
+                movies = limits.movies.coerceIn(1, HomeRecommendationLimits.MAX_MOVIES),
+            )
+        }
+
+    internal val activeRecommendationLimits: HomeRecommendationLimits?
+        get() = recommendationLimits?.takeIf { shown && it.rows > 0 }
+
     internal val isLatestSlot: Boolean get() = row == HomeRow.Latest && library == null
+}
+
+@Serializable
+data class HomeRecommendationLimits(val rows: Int, val movies: Int = 12) {
+    companion object {
+        const val MAX_MOVIES = 24
+    }
 }
 
 private val DefaultHomeRows = HomeRow.entries.map { HomeRowChoice(it) }
